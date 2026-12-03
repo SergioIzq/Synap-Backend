@@ -15,4 +15,5 @@ public sealed record SearchNotesQuery(
     string? Type = null,
     int Page = 1,
     int PageSize = NoteSearchCriteria.DefaultPageSize,
-    string? Status = null) : IQuery<PagedResult<NoteSearchResult>>;
+    string? Status = null,
+    Guid? AreaId = null) : IQuery<PagedResult<NoteSearchResult>>;

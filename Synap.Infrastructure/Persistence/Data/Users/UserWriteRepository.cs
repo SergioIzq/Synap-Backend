@@ -37,6 +37,13 @@ public sealed class UserWriteRepository : AbsWriteRepository<User, UserId>, IUse
 
             await Context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM notes WHERE user_id = {userId}", cancellationToken);
             await Context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM tags WHERE user_id = {userId}", cancellationToken);
+
+            // Tareas antes que elementos: tasks.area_id es RESTRICT. Los ítems de checklist se van
+            // con su tarea (CASCADE) y los elementos en un solo DELETE, que su FK al padre (NO
+            // ACTION) permite (ambitos-y-tareas, specs/ambitos «Usuario borrado»).
+            await Context.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM tasks WHERE area_id IN (SELECT id FROM areas WHERE user_id = {userId})", cancellationToken);
+            await Context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM areas WHERE user_id = {userId}", cancellationToken);
             await Context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM users WHERE id = {userId}", cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);

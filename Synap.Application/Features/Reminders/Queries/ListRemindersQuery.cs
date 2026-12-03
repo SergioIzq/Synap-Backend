@@ -42,6 +42,24 @@ public sealed class ListRemindersQueryHandler : IQueryHandler<ListRemindersQuery
     }
 }
 
+/// <summary>Los recordatorios pendientes de una tarea, para su detalle (specs/reminders «Recordatorios creados desde una tarea»).</summary>
+public sealed record ListTaskRemindersQuery(Guid TaskId) : IQuery<IReadOnlyList<ReminderSummary>>;
+
+public sealed class ListTaskRemindersQueryHandler : IQueryHandler<ListTaskRemindersQuery, IReadOnlyList<ReminderSummary>>
+{
+    private readonly IReminderReadRepository _reminderReadRepository;
+    private readonly IUserContext _userContext;
+
+    public ListTaskRemindersQueryHandler(IReminderReadRepository reminderReadRepository, IUserContext userContext)
+    {
+        _reminderReadRepository = reminderReadRepository;
+        _userContext = userContext;
+    }
+
+    public async Task<Result<IReadOnlyList<ReminderSummary>>> Handle(ListTaskRemindersQuery request, CancellationToken cancellationToken)
+        => Result.Success(await _reminderReadRepository.ListByTaskAsync(_userContext.RequireUserId(), request.TaskId, cancellationToken));
+}
+
 /// <summary>The reminders on one note, for the selector shown on the note itself.</summary>
 public sealed record ListNoteRemindersQuery(Guid NoteId) : IQuery<IReadOnlyList<ReminderSummary>>;
 

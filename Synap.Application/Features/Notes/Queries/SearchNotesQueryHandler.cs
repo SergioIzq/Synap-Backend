@@ -62,7 +62,8 @@ public sealed class SearchNotesQueryHandler : IQueryHandler<SearchNotesQuery, Pa
             type,
             request.Page,
             request.PageSize,
-            statusFilter);
+            statusFilter,
+            request.AreaId);
 
         var results = await _noteReadRepository.SearchAsync(_userContext.RequireUserId(), criteria, cancellationToken);
 

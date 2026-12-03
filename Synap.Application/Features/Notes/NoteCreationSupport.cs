@@ -20,9 +20,11 @@ internal static class NoteCreationSupport
         string content,
         CancellationToken cancellationToken,
         IReadOnlyList<Tag>? tags = null,
-        NoteStatus? status = null)
+        NoteStatus? status = null,
+        AreaId? areaId = null)
     {
         var note = Note.Create(UserId.CreateFromDatabase(userId), type, title, content, status);
+        note.SetArea(areaId);
         foreach (var tag in tags ?? [])
         {
             note.AddTag(tag);

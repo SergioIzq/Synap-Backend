@@ -14,4 +14,6 @@ public sealed record NoteSearchResult(
     string? MetadataTitle,
     string? MetadataDescription,
     string? MetadataImageUrl,
-    DateTime? LastViewedAt = null);
+    DateTime? LastViewedAt = null,
+    Guid? AreaId = null,
+    string? AreaName = null);

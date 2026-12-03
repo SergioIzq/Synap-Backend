@@ -94,7 +94,7 @@ public sealed class ReminderDeliveryService
 
             first = false;
 
-            var message = ReminderMessage.For(item.Reminder, item.TelegramChatId, item.NoteTitle, _appOptions.PublicBaseUrl);
+            var message = ReminderMessage.For(item.Reminder, item.TelegramChatId, item.NoteTitle, _appOptions.PublicBaseUrl, item.TaskTitle, item.TaskPath);
             if (await _telegramSender.SendAsync(message, cancellationToken))
             {
                 item.Reminder.MarkSent(nowUtc);

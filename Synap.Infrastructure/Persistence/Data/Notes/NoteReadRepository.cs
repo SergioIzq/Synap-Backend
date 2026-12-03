@@ -38,11 +38,13 @@ public sealed class NoteReadRepository : INoteReadRepository
                    n.status AS Status, n.status_changed_at AS StatusChangedAt,
                    n.metadata_title AS MetadataTitle, n.metadata_description AS MetadataDescription,
                    n.metadata_image_url AS MetadataImageUrl, n.last_viewed_at AS LastViewedAt,
+                   n.area_id AS AreaId, (SELECT a.name FROM areas a WHERE a.id = n.area_id) AS AreaName,
                    COUNT(*) OVER() AS TotalCount
             FROM notes n, q
             WHERE n.user_id = @UserId
               AND (q.query IS NULL OR n.search_vector @@ q.query)
               AND (@Type IS NULL OR n.note_type = @Type)
+              AND (@AreaId::uuid IS NULL OR n.area_id = @AreaId)
               AND (@AnyStatus
                    OR (@IncludeWithoutStatus AND n.status IS NULL)
                    OR n.status = ANY(@Statuses))
@@ -64,6 +66,7 @@ public sealed class NoteReadRepository : INoteReadRepository
                 UserId = userId,
                 criteria.SearchTerm,
                 criteria.Tag,
+                criteria.AreaId,
                 Type = criteria.Type?.ToString(),
                 criteria.PageSize,
                 Offset = (criteria.Page - 1) * criteria.PageSize,
@@ -96,6 +99,7 @@ public sealed class NoteReadRepository : INoteReadRepository
                    n.status AS Status, n.status_changed_at AS StatusChangedAt,
                    n.metadata_title AS MetadataTitle, n.metadata_description AS MetadataDescription,
                    n.metadata_image_url AS MetadataImageUrl, n.last_viewed_at AS LastViewedAt,
+                   n.area_id AS AreaId, (SELECT a.name FROM areas a WHERE a.id = n.area_id) AS AreaName,
                    1::bigint AS TotalCount
             FROM notes n
             WHERE n.id = @NoteId AND n.user_id = @UserId
@@ -183,7 +187,9 @@ public sealed class NoteReadRepository : INoteReadRepository
                 r.MetadataTitle,
                 r.MetadataDescription,
                 r.MetadataImageUrl,
-                r.LastViewedAt))
+                r.LastViewedAt,
+                r.AreaId,
+                r.AreaName))
             .ToList();
     }
 
@@ -196,6 +202,7 @@ public sealed class NoteReadRepository : INoteReadRepository
             WHERE n.user_id = @UserId
               AND (@SearchTerm IS NULL OR n.search_vector @@ websearch_to_tsquery('public.spanish_unaccent', @SearchTerm))
               AND (@Type IS NULL OR n.note_type = @Type)
+              AND (@AreaId::uuid IS NULL OR n.area_id = @AreaId)
               AND (@AnyStatus
                    OR (@IncludeWithoutStatus AND n.status IS NULL)
                    OR n.status = ANY(@Statuses))
@@ -212,6 +219,7 @@ public sealed class NoteReadRepository : INoteReadRepository
                 UserId = userId,
                 criteria.SearchTerm,
                 criteria.Tag,
+                criteria.AreaId,
                 Type = criteria.Type?.ToString(),
                 AnyStatus = criteria.StatusFilter.MatchesEverything,
                 criteria.StatusFilter.IncludeWithoutStatus,
@@ -238,7 +246,7 @@ public sealed class NoteReadRepository : INoteReadRepository
         Guid Id, string? Title, string Content, string Type, DateTime CreatedAt, DateTime UpdatedAt,
         string? Status, DateTime? StatusChangedAt,
         string? MetadataTitle, string? MetadataDescription, string? MetadataImageUrl,
-        DateTime? LastViewedAt, long TotalCount);
+        DateTime? LastViewedAt, Guid? AreaId, string? AreaName, long TotalCount);
 
     private sealed record NoteTagRow(Guid NoteId, string Name);
 }

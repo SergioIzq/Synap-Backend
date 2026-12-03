@@ -1,18 +1,22 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using SergioIzq.Application.Kernel.Interfaces;
 using SergioIzq.Application.Kernel.Messaging;
 using SergioIzq.Domain.Kernel.Abstractions.Results;
 using SergioIzq.Domain.Kernel.Interfaces;
 using Synap.Domain;
 using Synap.Shared.Application;
+using Synap.Shared.Application.BackgroundJobs;
 
 namespace Synap.Application.Features.Calendar.Commands;
 
 /// <summary>
 /// Conecta un calendario CalDAV (specs/calendar-integration "Conectar un calendario CalDAV"): la
 /// URL tiene que ser HTTPS y, antes de guardar nada, se comprueban las credenciales y se localiza
-/// el calendario. Si algo falla, la conexión anterior queda como estaba.
+/// el home de la cuenta. Si algo falla, la conexión anterior queda como estaba.
+///
+/// Conectar otra cuenta u otro home borra los calendarios copiados de la anterior; volver a
+/// conectar la misma (una reconexión) los conserva con sus preferencias. En ambos casos se encola
+/// la primera sincronización (calendar-store-and-view design.md Decisión 4).
 /// </summary>
 public sealed record ConnectCalDavCalendarCommand(string? Url, string? Username, string? Password)
     : ICommand<CalendarSettingsResponse>;
@@ -26,7 +30,8 @@ public sealed class ConnectCalDavCalendarCommandHandler
     private readonly IUserContext _userContext;
     private readonly ICalDavDiscovery _discovery;
     private readonly CalendarCredentialsProtector _protector;
-    private readonly GoogleCalendarOptions _googleOptions;
+    private readonly ICalendarStore _calendars;
+    private readonly IBackgroundJobQueue _jobs;
     private readonly ILogger<ConnectCalDavCalendarCommandHandler> _logger;
 
     public ConnectCalDavCalendarCommandHandler(
@@ -36,7 +41,8 @@ public sealed class ConnectCalDavCalendarCommandHandler
         IUserContext userContext,
         ICalDavDiscovery discovery,
         CalendarCredentialsProtector protector,
-        IOptions<GoogleCalendarOptions> googleOptions,
+        ICalendarStore calendars,
+        IBackgroundJobQueue jobs,
         ILogger<ConnectCalDavCalendarCommandHandler> logger)
     {
         _connections = connections;
@@ -45,7 +51,8 @@ public sealed class ConnectCalDavCalendarCommandHandler
         _userContext = userContext;
         _discovery = discovery;
         _protector = protector;
-        _googleOptions = googleOptions.Value;
+        _calendars = calendars;
+        _jobs = jobs;
         _logger = logger;
     }
 
@@ -84,28 +91,36 @@ public sealed class ConnectCalDavCalendarCommandHandler
                 return Result.Failure<CalendarSettingsResponse>(CalendarErrors.NoCalendar);
         }
 
-        var calendarUrl = ((CalDavDiscoveryResult.Found)discovered).CalendarUrl;
+        var homeUrl = ((CalDavDiscoveryResult.Found)discovered).HomeUrl;
+
+        // Otra cuenta u otro home: la copia anterior no es de esta conexión (specs "Reemplazo de la conexión").
+        var previous = await _connectionView.GetSummaryAsync(userId, cancellationToken);
+        if (previous is not null && (previous.AccountLabel != username || previous.CalendarRef != homeUrl))
+        {
+            await _calendars.DeleteAllAsync(userId, cancellationToken);
+        }
+
         await CalendarConnections.ReplaceAsync(
             _connections,
             userId,
             CalendarProvider.CalDav,
             username,
-            calendarUrl,
+            homeUrl,
             _protector.Protect(new CalendarCredentials.CalDav(username, password)),
             DateTime.UtcNow,
             cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        CalendarSyncJobs.Enqueue(_jobs, userId);
+
         return Result.Success(CalendarSettingsResponse.From(
-            await _connectionView.GetSummaryAsync(userId, cancellationToken), _googleOptions.IsAvailable));
+            await _connectionView.GetSummaryAsync(userId, cancellationToken)));
     }
 }
 
 /// <summary>
-/// Desconecta el calendario (specs/calendar-integration "Desconectar el calendario"): borra la
-/// conexión y, en Google, pide la revocación sin depender de ella; si falla, se registra y la
-/// desconexión se completa igual. Los recordatorios no se tocan. Desconectar sin conexión no es un
-/// error: el estado pedido ya es el actual.
+/// Desconecta el calendario (specs/calendar-integration "Desconectar el calendario CalDAV"): borra
+/// la conexión. Los recordatorios no se tocan. Desconectar sin conexión no es un error.
 /// </summary>
 public sealed record DisconnectCalendarCommand : ICommand<CalendarSettingsResponse>;
 
@@ -115,27 +130,15 @@ public sealed class DisconnectCalendarCommandHandler
     private readonly ICalendarConnectionWriteRepository _connections;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
-    private readonly IGoogleCalendarAuthorization _google;
-    private readonly CalendarCredentialsProtector _protector;
-    private readonly GoogleCalendarOptions _googleOptions;
-    private readonly ILogger<DisconnectCalendarCommandHandler> _logger;
 
     public DisconnectCalendarCommandHandler(
         ICalendarConnectionWriteRepository connections,
         IUnitOfWork unitOfWork,
-        IUserContext userContext,
-        IGoogleCalendarAuthorization google,
-        CalendarCredentialsProtector protector,
-        IOptions<GoogleCalendarOptions> googleOptions,
-        ILogger<DisconnectCalendarCommandHandler> logger)
+        IUserContext userContext)
     {
         _connections = connections;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
-        _google = google;
-        _protector = protector;
-        _googleOptions = googleOptions.Value;
-        _logger = logger;
     }
 
     public async Task<Result<CalendarSettingsResponse>> Handle(
@@ -146,19 +149,10 @@ public sealed class DisconnectCalendarCommandHandler
 
         if (connection is not null)
         {
-            var credentials = _protector.TryRead(connection.Provider, connection.CredentialsEncrypted);
-
             _connections.Delete(connection);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-            if (credentials is CalendarCredentials.Google google
-                && !await _google.RevokeAsync(google.RefreshToken, CancellationToken.None))
-            {
-                _logger.LogWarning(
-                    "No se pudo revocar en Google el acceso de {UserId}; la conexión se borró igualmente", userId);
-            }
         }
 
-        return Result.Success(CalendarSettingsResponse.From(null, _googleOptions.IsAvailable));
+        return Result.Success(CalendarSettingsResponse.From(null));
     }
 }

@@ -104,8 +104,19 @@ class LlmProvider(ABC):
         message carries `tool_call_id` - and `tools` are `{name, description, parameters}` with
         a JSON Schema. Each provider translates both. Without `tools` the model must answer with
         text. Raises an LlmProviderError subclass on failure."""
+        raise NotImplementedError
 
     @abstractmethod
     async def list_models(self, api_key: str) -> list[str]:
         """Returns the chat-capable model ids available to `api_key`. Doubles as key validation:
         raises LlmInvalidCredentialsError when the provider rejects the key."""
+
+    async def chat_json(self, messages: list[dict[str, Any]], api_key: str, model: str) -> dict[str, Any]:
+        """Una petición de chat cuya respuesta debe ser un objeto JSON (captura-por-telegram design.md
+        D1). Lanza LlmProviderUnavailableError si la respuesta no es un objeto JSON."""
+        raise NotImplementedError
+
+    async def transcribe(self, audio: bytes, filename: str, api_key: str) -> str:
+        """Voz a texto con la clave del propio usuario (captura-por-telegram design.md D5). Devuelve
+        la transcripción, que puede venir vacía. Lanza una subclase de LlmProviderError si falla."""
+        raise NotImplementedError

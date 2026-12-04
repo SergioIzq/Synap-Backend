@@ -72,6 +72,7 @@ public static class DependencyInjection
 
         services.AddScoped<IAreaWriteRepository, Persistence.Data.Areas.AreaWriteRepository>();
         services.AddScoped<IAreaReadRepository, Persistence.Data.Areas.AreaReadRepository>();
+        services.AddScoped<Synap.Domain.Capture.ITelegramCaptureRepository, Persistence.Data.Capture.TelegramCaptureRepository>();
         services.AddScoped<IWorkTaskWriteRepository, Persistence.Data.Tasks.WorkTaskWriteRepository>();
         services.AddScoped<IWorkTaskReadRepository, Persistence.Data.Tasks.WorkTaskReadRepository>();
         services.AddScoped<IBriefingReadRepository, Persistence.Data.Briefing.BriefingReadRepository>();
@@ -102,6 +103,7 @@ public static class DependencyInjection
         // Reminder delivery (assistant-reminders design.md Decision 1): the service is scoped
         // (it uses the DbContext); the poller resolves one per tick in its own scope.
         services.AddScoped<ReminderDeliveryService>();
+        services.AddScoped<Synap.Application.Features.Capture.TelegramCaptureService>();
         // Singleton: the delivery service is built per tick, and what it remembers - which
         // reminders it has already reported as undeliverable - has to outlive the tick.
         services.AddSingleton<WithheldReminderRecorder>();
@@ -154,6 +156,20 @@ public static class DependencyInjection
 
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromSeconds(25); // generous: a Groq round trip can take a few seconds.
+            client.DefaultRequestHeaders.Add("X-Internal-Api-Key", internalApiKey);
+        });
+
+        // Clasificación y transcripción de capturas de Telegram (captura-por-telegram D1 y D5):
+        // más margen que el resto porque un audio de 5 minutos tarda en transcribirse.
+        services.AddHttpClient<ICaptureAiClient, CaptureAiClient>(client =>
+        {
+            var baseUrl = configuration["AiService:BaseUrl"]
+                ?? throw new InvalidOperationException("Missing 'AiService:BaseUrl' configuration.");
+            var internalApiKey = configuration["AiService:InternalApiKey"]
+                ?? throw new InvalidOperationException("Missing 'AiService:InternalApiKey' configuration.");
+
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.Add("X-Internal-Api-Key", internalApiKey);
         });
 

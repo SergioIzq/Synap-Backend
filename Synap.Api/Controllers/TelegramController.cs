@@ -99,8 +99,9 @@ public class TelegramController : ControllerBase
             System.Text.Encoding.UTF8.GetBytes(sent), System.Text.Encoding.UTF8.GetBytes(expected));
 
     /// <summary>
-    /// Only the two shapes Synap acts on, out of Telegram's much larger update object: a text
-    /// message, or a press on an inline button. Null for anything else (a photo, a channel post...).
+    /// Only the shapes Synap acts on, out of Telegram's much larger update object: a message (text,
+    /// voice, or anything else marked as unsupported) or a press on an inline button. Null for
+    /// anything that is neither (a channel post, an edited message...).
     /// </summary>
     private static TelegramUpdate? Parse(JsonElement update)
     {
@@ -125,7 +126,19 @@ public class TelegramController : ControllerBase
         if (update.TryGetProperty("message", out var incoming) && incoming.ValueKind == JsonValueKind.Object)
         {
             var chatId = ChatIdOf(incoming);
-            return chatId is null ? null : new TelegramUpdate(new TelegramIncomingMessage(chatId, String(incoming, "text")), null);
+            if (chatId is null)
+            {
+                return null;
+            }
+
+            var text = String(incoming, "text");
+            var messageId = incoming.TryGetProperty("message_id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt64() : 0;
+            var voice = Property(incoming, "voice") is { } v && String(v, "file_id") is { } fileId
+                ? new TelegramVoice(fileId, v.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetInt32() : 0)
+                : null;
+
+            // Ni texto ni voz: una foto, un documento, una ubicación... (captura-por-telegram «Adjuntos no admitidos»).
+            return new TelegramUpdate(new TelegramIncomingMessage(chatId, text, messageId, voice, text is null && voice is null), null);
         }
 
         return null;

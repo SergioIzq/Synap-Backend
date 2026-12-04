@@ -152,6 +152,16 @@ public sealed class Reminder : AbsEntity<ReminderId>
         SentAt ??= DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Una captura de Telegram se convirtió de nota a tarea o al revés: el recordatorio pasa a lo
+    /// nuevo (captura-por-telegram design.md D4). Siempre a una sola de las dos.
+    /// </summary>
+    public void Relink(NoteId? noteId, WorkTaskId? taskId)
+    {
+        NoteId = noteId;
+        TaskId = noteId is null ? taskId : null;
+    }
+
     /// <summary>The linked note was deleted; the reminder stays and is still delivered (specs/reminders).</summary>
     public void UnlinkNote() => NoteId = null;
 

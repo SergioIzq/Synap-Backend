@@ -18,6 +18,7 @@ from app.llm.provider import (
 )
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+TRANSCRIPTION_MODEL = "whisper-large-v3-turbo"
 
 SYSTEM_PROMPT = (
     "You are Synap, a personal second-brain assistant. Answer strictly using the notes "
@@ -191,6 +192,37 @@ class GroqProvider(LlmProvider):
             for model in models
             if model.get("active", True) and not any(marker in model["id"].lower() for marker in NON_CHAT_MODEL_MARKERS)
         )
+
+    async def chat_json(self, messages: list[dict[str, Any]], api_key: str, model: str) -> dict[str, Any]:
+        body = {"model": model, "messages": messages, "temperature": 0, "response_format": {"type": "json_object"}}
+        try:
+            async with self._client(timeout=20.0) as client:
+                response = await client.post("/chat/completions", headers={"Authorization": f"Bearer {api_key}"}, json=body)
+                _raise_for_provider_status(response)
+                result = json.loads(response.json()["choices"][0]["message"]["content"])
+        except (LlmInvalidCredentialsError, LlmRateLimitedError):
+            raise
+        except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
+            raise LlmProviderUnavailableError(type(exc).__name__) from None
+        if not isinstance(result, dict):
+            raise LlmProviderUnavailableError("not_an_object")
+        return result
+
+    async def transcribe(self, audio: bytes, filename: str, api_key: str) -> str:
+        try:
+            async with self._client(timeout=60.0) as client:
+                response = await client.post(
+                    "/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    data={"model": TRANSCRIPTION_MODEL, "language": "es", "response_format": "json"},
+                    files={"file": (filename, audio)},
+                )
+                _raise_for_provider_status(response)
+                return str(response.json().get("text") or "").strip()
+        except (LlmInvalidCredentialsError, LlmRateLimitedError):
+            raise
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise LlmProviderUnavailableError(type(exc).__name__) from None
 
 
 def _to_groq_message(message: dict[str, Any]) -> dict[str, Any]:

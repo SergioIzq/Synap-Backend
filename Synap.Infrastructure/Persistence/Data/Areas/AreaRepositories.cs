@@ -41,6 +41,21 @@ public sealed class AreaWriteRepository : AbsWriteRepository<Area, AreaId>, IAre
         return siblings.AnyAsync(cancellationToken);
     }
 
+    public async Task<int> NextSiblingPositionAsync(Guid userId, Guid? parentId, CancellationToken cancellationToken = default)
+        => (await SiblingsQuery(userId, parentId).MaxAsync(a => (int?)a.Position, cancellationToken) ?? -1) + 1;
+
+    public async Task<IReadOnlyList<Area>> SiblingsAsync(Guid userId, Guid? parentId, CancellationToken cancellationToken = default)
+        => await SiblingsQuery(userId, parentId).AsTracking().ToListAsync(cancellationToken);
+
+    private IQueryable<Area> SiblingsQuery(Guid userId, Guid? parentId)
+    {
+        var owner = UserId.CreateFromDatabase(userId);
+        var areas = Context.Set<Area>().Where(a => a.UserId == owner);
+        return parentId is { } parent
+            ? areas.Where(a => a.ParentId == AreaId.CreateFromDatabase(parent))
+            : areas.Where(a => a.ParentId == null);
+    }
+
     public async Task<bool> HasContentAsync(Guid areaId, CancellationToken cancellationToken = default)
     {
         var id = AreaId.CreateFromDatabase(areaId);
@@ -81,12 +96,12 @@ public sealed class AreaReadRepository : IAreaReadRepository
             GROUP BY c.ancestor
         )
         SELECT a.id AS Id, a.parent_id AS ParentId, a.name AS Name, a.kind AS Kind, a.color AS Color, a.icon AS Icon,
-               a.level_names::text AS LevelNames, c.pending AS Pending, c.done AS Done, c.total AS Total
+               a.level_names::text AS LevelNames, a.position AS Position, c.pending AS Pending, c.done AS Done, c.total AS Total
         FROM visible v
         JOIN areas a ON a.id = v.id
         JOIN counts c ON c.id = v.id
         {1}
-        ORDER BY a.name_key, a.id
+        ORDER BY a.position, a.name_key, a.id
         """;
 
     private const string LineageSql = """
@@ -197,14 +212,14 @@ public sealed class AreaReadRepository : IAreaReadRepository
     {
         var rows = await connection.QueryAsync<NodeRow>(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
         return rows.Select(r => new AreaNode(
-            r.Id, r.ParentId, r.Name, r.Kind, r.Color, r.Icon, ParseLevels(r.LevelNames), r.Pending, r.Done, r.Total)).ToList();
+            r.Id, r.ParentId, r.Name, r.Kind, r.Color, r.Icon, ParseLevels(r.LevelNames), r.Position, r.Pending, r.Done, r.Total)).ToList();
     }
 
     private static IReadOnlyList<string>? ParseLevels(string? json)
         => json is null ? null : JsonSerializer.Deserialize<List<string>>(json);
 
     private sealed record NodeRow(
-        Guid Id, Guid? ParentId, string Name, string? Kind, string? Color, string? Icon, string? LevelNames, int Pending, int Done, int Total);
+        Guid Id, Guid? ParentId, string Name, string? Kind, string? Color, string? Icon, string? LevelNames, int Position, int Pending, int Done, int Total);
 
     private sealed record LineageRow(Guid Id, string Name, string? Color, string? Icon, bool Archived);
 

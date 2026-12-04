@@ -563,4 +563,85 @@ public class AreasAndTasksApiTests
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         Assert.Contains("62 días", await tooLong.ErrorMessageAsync());
     }
+
+    // ---- Orden manual (tarea 1.14) ----
+
+    /// <summary>Los nombres de los hijos visibles de un padre (null para los ámbitos) en el orden en que los devuelve el árbol.</summary>
+    private static async Task<string?[]> OrderAsync(HttpClient client, Guid? parentId)
+        => (await ValueAsync(client, "/api/areas/tree")).EnumerateArray()
+            .Where(n => (n.TryGetProperty("parentId", out var p) && p.ValueKind != JsonValueKind.Null ? p.GetGuid() : (Guid?)null) == parentId)
+            .Select(n => n.GetProperty("name").GetString())
+            .ToArray();
+
+    [Fact]
+    public async Task Siblings_are_reordered_by_hand_and_new_ones_go_last()
+    {
+        var client = await SignedInAsync();
+        var uni = await AreaAsync(client, "Universidad");
+        var cuarto = await AreaAsync(client, "Cuarto", uni);
+        var primero = await AreaAsync(client, "Primero", uni);
+        var segundo = await AreaAsync(client, "Segundo", uni);
+        var tercero = await AreaAsync(client, "Tercero", uni);
+
+        // Sin tocar nada, el orden es el de creación.
+        Assert.Equal(["Cuarto", "Primero", "Segundo", "Tercero"], await OrderAsync(client, uni));
+
+        (await client.PutAsJsonAsync($"/api/areas/{uni}/children/order", new { areaIds = new[] { primero, segundo, tercero, cuarto } })).EnsureSuccessStatusCode();
+        Assert.Equal(["Primero", "Segundo", "Tercero", "Cuarto"], await OrderAsync(client, uni));
+        Assert.Equal(["Primero", "Segundo", "Tercero", "Cuarto"],
+            (await ValueAsync(client, $"/api/areas/{uni}")).GetProperty("children").EnumerateArray().Select(c => c.GetProperty("name").GetString()));
+
+        await AreaAsync(client, "Quinto", uni);
+        Assert.Equal(["Primero", "Segundo", "Tercero", "Cuarto", "Quinto"], await OrderAsync(client, uni));
+
+        // Los ámbitos también se ordenan.
+        var casa = await AreaAsync(client, "Casa");
+        (await client.PutAsJsonAsync("/api/areas/order", new { areaIds = new[] { casa, uni } })).EnsureSuccessStatusCode();
+        Assert.Equal(["Casa", "Universidad"], await OrderAsync(client, null));
+    }
+
+    [Fact]
+    public async Task An_incomplete_or_foreign_order_is_rejected_and_the_order_does_not_change()
+    {
+        var (client, _) = await SignedInWithEmailAsync();
+        var other = await SignedInAsync();
+        var uni = await AreaAsync(client, "Universidad");
+        var a = await AreaAsync(client, "A", uni);
+        var b = await AreaAsync(client, "B", uni);
+        var notASibling = await AreaAsync(client, "Casa");
+        var foreign = await AreaAsync(other, "Ajeno");
+
+        foreach (var ids in new[] { new[] { b }, new[] { b, a, notASibling }, new[] { b, a, foreign } })
+        {
+            var response = await client.PutAsJsonAsync($"/api/areas/{uni}/children/order", new { areaIds = ids });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        Assert.Equal(["A", "B"], await OrderAsync(client, uni));
+
+        // Un padre ajeno es un padre que no existe.
+        var foreignParent = await other.PutAsJsonAsync($"/api/areas/{uni}/children/order", new { areaIds = new[] { b, a } });
+        Assert.Equal(HttpStatusCode.NotFound, foreignParent.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_moved_element_goes_last_and_an_archived_one_returns_to_its_place()
+    {
+        var client = await SignedInAsync();
+        var montrel = await AreaAsync(client, "Montrel");
+        var acme = await AreaAsync(client, "ACME", montrel);
+        var globex = await AreaAsync(client, "Globex", montrel);
+        var zeta = await AreaAsync(client, "Zeta", montrel);
+        var aWeb = await AreaAsync(client, "Web", acme);
+
+        // Reordenar con un hermano archivado: se omite y conserva su sitio al restaurarlo.
+        (await client.PostAsync($"/api/areas/{globex}/archive", null)).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync($"/api/areas/{montrel}/children/order", new { areaIds = new[] { zeta, acme } })).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/areas/{globex}/restore", null)).EnsureSuccessStatusCode();
+        Assert.Equal(["Zeta", "ACME", "Globex"], await OrderAsync(client, montrel));
+
+        // Mover bajo otro padre lo deja al final de sus nuevos hermanos.
+        (await client.PostAsJsonAsync($"/api/areas/{aWeb}/move", new { parentId = montrel })).EnsureSuccessStatusCode();
+        Assert.Equal(["Zeta", "ACME", "Globex", "Web"], await OrderAsync(client, montrel));
+    }
 }

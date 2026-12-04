@@ -16,4 +16,5 @@ public sealed record CreateNoteCommand(
     string? Title,
     string Content,
     IReadOnlyList<string>? Tags = null,
-    string? Status = null) : ICommand<Guid>;
+    string? Status = null,
+    Guid? AreaId = null) : ICommand<Guid>;

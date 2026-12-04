@@ -32,19 +32,23 @@ public class RemindersController : AbsController
     public async Task<IActionResult> ForNote(Guid noteId)
         => await SendAndHandleAsync(new ListNoteRemindersQuery(noteId));
 
+    [HttpGet("task/{taskId:guid}")]
+    public async Task<IActionResult> ForTask(Guid taskId)
+        => await SendAndHandleAsync(new ListTaskRemindersQuery(taskId));
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateReminderRequest request)
     {
         await RememberTimezoneAsync(request.Timezone);
         return await SendAndHandleAsync(
-            new CreateReminderCommand(request.Text, request.DueAtUtc, request.NoteId, request.Recurrence));
+            new CreateReminderCommand(request.Text, request.DueAtUtc, request.NoteId, request.Recurrence, request.TaskId));
     }
 
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateReminderRequest request)
     {
         await RememberTimezoneAsync(request.Timezone);
-        return await SendAndHandleAsync(new UpdateReminderCommand(id, request.Text, request.DueAtUtc, request.Recurrence));
+        return await SendAndHandleAsync(new UpdateReminderCommand(id, request.Text, request.DueAtUtc, request.Recurrence, request.TaskId));
     }
 
     [HttpDelete("{id:guid}")]
@@ -65,11 +69,14 @@ public class RemindersController : AbsController
         DateTime DueAtUtc,
         Guid? NoteId = null,
         string? Recurrence = null,
-        string? Timezone = null);
+        string? Timezone = null,
+        Guid? TaskId = null);
 
+    /// <summary><c>TaskId</c> null deja el enlace como estaba.</summary>
     public sealed record UpdateReminderRequest(
         string? Text,
         DateTime DueAtUtc,
         string? Recurrence = null,
-        string? Timezone = null);
+        string? Timezone = null,
+        Guid? TaskId = null);
 }

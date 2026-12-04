@@ -1,0 +1,146 @@
+using Dapper;
+using Microsoft.EntityFrameworkCore;
+using Synap.Domain;
+using Synap.Infrastructure.Persistence.Command;
+using Synap.Shared.Application.Interfaces;
+using Synap.Shared.Domain.ValueObjects.Ids;
+using System.Data;
+
+namespace Synap.Infrastructure.Persistence.Data.Tasks;
+
+public sealed class WorkTaskWriteRepository : AbsWriteRepository<WorkTask, WorkTaskId>, IWorkTaskWriteRepository
+{
+    public WorkTaskWriteRepository(SynapDbContext context) : base(context)
+    {
+    }
+
+    public Task<WorkTask?> GetOwnedAsync(Guid taskId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        var id = WorkTaskId.CreateFromDatabase(taskId);
+        var owner = UserId.CreateFromDatabase(userId);
+
+        // La propiedad se comprueba en la consulta, a través del elemento: una tarea ajena es
+        // exactamente una que no existe (specs/tareas «Las tareas nunca cruzan usuarios»).
+        return Context.Set<WorkTask>()
+            .AsTracking()
+            .Include("_items")
+            .Where(t => t.Id == id && Context.Set<Area>().Any(a => a.Id == t.AreaId && a.UserId == owner))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Lecturas de tareas con Dapper. <c>eff</c> recorre el árbol del usuario de arriba abajo para
+/// tener el color efectivo de cada elemento (el suyo o el del ancestro más cercano que lo tenga) y
+/// si está archivado él o algún ancestro (design.md D2 y D9).
+/// </summary>
+public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
+{
+    private const string EffectiveCte = """
+        eff AS (
+            SELECT a.id, a.color, (a.archived_at IS NOT NULL) AS archived
+            FROM areas a
+            WHERE a.user_id = @UserId AND a.parent_id IS NULL
+            UNION ALL
+            SELECT a.id, COALESCE(a.color, eff.color), eff.archived OR a.archived_at IS NOT NULL
+            FROM areas a JOIN eff ON a.parent_id = eff.id
+        )
+        """;
+
+    private const string SummaryColumns = """
+        SELECT t.id AS Id, t.title AS Title, t.status AS Status, t.priority AS Priority,
+               t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
+               (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
+               (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
+               t.created_at AS CreatedAt
+        FROM tasks t
+        JOIN areas a ON a.id = t.area_id
+        JOIN eff ON eff.id = t.area_id
+        """;
+
+    private readonly IDbConnectionFactory _dbConnectionFactory;
+
+    public WorkTaskReadRepository(IDbConnectionFactory dbConnectionFactory)
+    {
+        _dbConnectionFactory = dbConnectionFactory;
+    }
+
+    public async Task<IReadOnlyList<TaskSummary>> ListByAreaAsync(
+        Guid userId, Guid areaId, bool includeDescendants, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        // Con descendientes, el subárbol se corta en los archivados; el propio elemento siempre
+        // entra, aunque esté archivado, para que sus tareas sigan consultables (specs/ambitos).
+        var sql = $"""
+            WITH RECURSIVE {EffectiveCte},
+            sub AS (
+                SELECT a.id FROM areas a WHERE a.id = @AreaId AND a.user_id = @UserId
+                UNION ALL
+                SELECT a.id FROM areas a JOIN sub ON a.parent_id = sub.id
+                WHERE @IncludeDescendants AND a.archived_at IS NULL
+            )
+            {SummaryColumns}
+            WHERE t.area_id IN (SELECT id FROM sub)
+            ORDER BY t.created_at, t.id
+            """;
+
+        return await QueryAsync(connection, sql, new { UserId = userId, AreaId = areaId, IncludeDescendants = includeDescendants }, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TaskSummary>> ListByDueRangeAsync(
+        Guid userId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        var sql = $"""
+            WITH RECURSIVE {EffectiveCte}
+            {SummaryColumns}
+            WHERE NOT eff.archived
+              AND t.due_date BETWEEN @From::date AND @To::date
+            ORDER BY t.due_date, t.priority DESC, t.created_at, t.id
+            """;
+
+        return await QueryAsync(
+            connection,
+            sql,
+            new { UserId = userId, From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default)
+    {
+        if (taskIds.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        using var connection = _dbConnectionFactory.CreateConnection();
+        var rows = await connection.QueryAsync<(Guid Id, string Title)>(new CommandDefinition(
+            "SELECT id, title FROM tasks WHERE id = ANY(@Ids)", new { Ids = taskIds.ToArray() }, cancellationToken: cancellationToken));
+
+        return rows.ToDictionary(r => r.Id, r => r.Title);
+    }
+
+    private static async Task<IReadOnlyList<TaskSummary>> QueryAsync(
+        IDbConnection connection, string sql, object parameters, CancellationToken cancellationToken)
+    {
+        var rows = await connection.QueryAsync<SummaryRow>(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+        return rows.Select(r => new TaskSummary(
+            r.Id,
+            r.Title,
+            WorkTaskWire.ToWire((WorkTaskStatus)r.Status),
+            WorkTaskWire.ToWire((WorkTaskPriority)r.Priority),
+            r.DueDate is { } due ? DateOnly.FromDateTime(due) : null,
+            r.AreaId,
+            r.AreaName,
+            r.AreaColor,
+            r.ChecklistDone,
+            r.ChecklistTotal,
+            DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc))).ToList();
+    }
+
+    private sealed record SummaryRow(
+        Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt);
+}

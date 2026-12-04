@@ -68,6 +68,12 @@ public static class DependencyInjection
 
         services.AddScoped<IReminderWriteRepository, ReminderWriteRepository>();
         services.AddScoped<IReminderReadRepository, ReminderReadRepository>();
+        services.AddScoped<ITaskReminderRepository, TaskReminderRepository>();
+
+        services.AddScoped<IAreaWriteRepository, Persistence.Data.Areas.AreaWriteRepository>();
+        services.AddScoped<IAreaReadRepository, Persistence.Data.Areas.AreaReadRepository>();
+        services.AddScoped<IWorkTaskWriteRepository, Persistence.Data.Tasks.WorkTaskWriteRepository>();
+        services.AddScoped<IWorkTaskReadRepository, Persistence.Data.Tasks.WorkTaskReadRepository>();
         services.AddScoped<IBriefingReadRepository, Persistence.Data.Briefing.BriefingReadRepository>();
 
         // Built eagerly: a missing or too-short JWT_SECRET_KEY stops the API at startup with a

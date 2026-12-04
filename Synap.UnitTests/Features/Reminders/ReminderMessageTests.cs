@@ -153,6 +153,39 @@ public class ReminderMessageTests
         Assert.Contains("miércoles 30 de septiembre a las 09:00", ReminderMessage.Outcome(reminder, ReminderAction.SnoozeTomorrow, Madrid));
     }
 
+    // ---- Tareas (ambitos-y-tareas tarea 1.9) ----
+
+    [Fact]
+    public void A_reminder_linked_to_a_task_shows_its_title_path_and_link_with_the_same_buttons()
+    {
+        var taskId = WorkTaskId.Create(Guid.NewGuid()).Value;
+        var reminder = Reminder.Create(UserId.Create(Guid.NewGuid()).Value, "Llamar a ACME", Now.AddDays(1), Now, taskId: taskId).Value;
+
+        var text = ReminderMessage.Text(reminder, null, BaseUrl, "Enviar presupuesto", "Montrel › ACME › Web");
+
+        Assert.Contains("Llamar a ACME", text);
+        Assert.Contains($"https://synap.sergioizq.com/app/tareas/{taskId.Value}\">Enviar presupuesto</a>", text);
+        Assert.Contains("Montrel › ACME › Web", text);
+        Assert.DoesNotContain("/app/notes/", text);
+        Assert.Equal(ReminderMessage.Buttons(New()).Select(b => b.Label), ReminderMessage.Buttons(reminder).Select(b => b.Label));
+    }
+
+    [Fact]
+    public void A_task_title_and_path_are_escaped()
+    {
+        var reminder = Reminder.Create(
+            UserId.Create(Guid.NewGuid()).Value, "Ojo", Now.AddDays(1), Now, taskId: WorkTaskId.Create(Guid.NewGuid()).Value).Value;
+
+        var text = ReminderMessage.Text(reminder, null, BaseUrl, "<b>x</b>", "A & B");
+
+        Assert.Contains("&lt;b&gt;x&lt;/b&gt;", text);
+        Assert.Contains("A &amp; B", text);
+    }
+
+    [Fact]
+    public void A_reminder_whose_task_was_deleted_has_no_task_link()
+        => Assert.DoesNotContain("/app/tareas/", ReminderMessage.Text(New(), null, BaseUrl, null, null));
+
     [Fact]
     public void A_moment_with_no_timezone_is_shown_in_utc()
         => Assert.Contains("a las 07:00", ReminderMessage.Moment(new DateTime(2026, 9, 30, 7, 0, 0, DateTimeKind.Utc), null));

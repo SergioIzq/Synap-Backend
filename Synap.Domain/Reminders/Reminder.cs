@@ -20,17 +20,20 @@ public sealed class Reminder : AbsEntity<ReminderId>
     public static readonly Error TextTooLong = Error.Validation($"El recordatorio no puede superar los {MaxTextLength} caracteres.");
     public static readonly Error DueInThePast = Error.Validation("El momento del recordatorio tiene que estar en el futuro.");
     public static readonly Error NotFound = Error.NotFound("Recordatorio no encontrado.");
+    public static readonly Error NoteAndTask = Error.Validation("Un recordatorio puede ligarse a una nota o a una tarea, pero no a las dos.");
 
     private Reminder() : base(ReminderId.Create(Guid.NewGuid()).Value)
     {
     }
 
-    private Reminder(ReminderId id, UserId userId, string text, DateTime dueAtUtc, NoteId? noteId, Recurrence? recurrence) : base(id)
+    private Reminder(ReminderId id, UserId userId, string text, DateTime dueAtUtc, NoteId? noteId, Recurrence? recurrence, WorkTaskId? taskId)
+        : base(id)
     {
         UserId = userId;
         Text = text;
         DueAt = dueAtUtc;
         NoteId = noteId;
+        TaskId = taskId;
         Recurrence = recurrence;
     }
 
@@ -42,6 +45,12 @@ public sealed class Reminder : AbsEntity<ReminderId>
 
     /// <summary>Null once the linked note is deleted - the reminder outlives it (specs/reminders).</summary>
     public NoteId? NoteId { get; private set; }
+
+    /// <summary>
+    /// La tarea a la que se liga, nunca junto a una nota (ambitos-y-tareas design.md D5). Null
+    /// también cuando la tarea se borró: el recordatorio sigue en pie (specs/reminders).
+    /// </summary>
+    public WorkTaskId? TaskId { get; private set; }
 
     /// <summary>Null for a one-off reminder.</summary>
     public Recurrence? Recurrence { get; private set; }
@@ -57,8 +66,14 @@ public sealed class Reminder : AbsEntity<ReminderId>
     /// <summary>What the poller looks for: due, not yet delivered, not dismissed.</summary>
     public bool IsPending => SentAt is null && DismissedAt is null;
 
-    public static Result<Reminder> Create(UserId userId, string? text, DateTime dueAtUtc, DateTime nowUtc, NoteId? noteId = null, string? recurrence = null)
+    public static Result<Reminder> Create(
+        UserId userId, string? text, DateTime dueAtUtc, DateTime nowUtc, NoteId? noteId = null, string? recurrence = null, WorkTaskId? taskId = null)
     {
+        if (noteId is not null && taskId is not null)
+        {
+            return Result.Failure<Reminder>(NoteAndTask);
+        }
+
         var validated = Validate(text, dueAtUtc, nowUtc);
         if (validated.IsFailure)
         {
@@ -70,7 +85,22 @@ public sealed class Reminder : AbsEntity<ReminderId>
         return parsed.IsFailure
             ? Result.Failure<Reminder>(parsed.Error)
             : Result.Success(new Reminder(
-                ReminderId.Create(Guid.NewGuid()).Value, userId, validated.Value, AsDueMoment(dueAtUtc), noteId, parsed.Value));
+                ReminderId.Create(Guid.NewGuid()).Value, userId, validated.Value, AsDueMoment(dueAtUtc), noteId, parsed.Value, taskId));
+    }
+
+    /// <summary>
+    /// Liga el recordatorio a una tarea al editarlo. Que la tarea sea del usuario lo comprueba quien
+    /// llama; un recordatorio ligado a una nota no puede ligarse además a una tarea.
+    /// </summary>
+    public Result LinkTask(WorkTaskId taskId)
+    {
+        if (NoteId is not null)
+        {
+            return Result.Failure(NoteAndTask);
+        }
+
+        TaskId = taskId;
+        return Result.Success();
     }
 
     /// <summary>Same validation as creation: an edit can't leave a reminder a creation would have refused.</summary>
@@ -124,6 +154,18 @@ public sealed class Reminder : AbsEntity<ReminderId>
 
     /// <summary>The linked note was deleted; the reminder stays and is still delivered (specs/reminders).</summary>
     public void UnlinkNote() => NoteId = null;
+
+    /// <summary>
+    /// La tarea ligada pasó a «hecha»: no se entrega ninguna repetición más, puntual o recurrente
+    /// (specs/reminders «Completar una tarea cancela sus recordatorios pendientes»). Reabrir la
+    /// tarea no lo deshace.
+    /// </summary>
+    public void CancelForCompletedTask(DateTime nowUtc)
+    {
+        DismissedAt = AsUtc(nowUtc);
+        Recurrence = null;
+        SentAt ??= AsUtc(nowUtc);
+    }
 
     private void Reschedule(DateTime dueAtUtc)
     {

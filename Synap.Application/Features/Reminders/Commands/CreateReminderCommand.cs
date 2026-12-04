@@ -18,12 +18,14 @@ public sealed record CreateReminderCommand(
     string? Text,
     DateTime DueAtUtc,
     Guid? NoteId = null,
-    string? Recurrence = null) : ICommand<ReminderSummary>;
+    string? Recurrence = null,
+    Guid? TaskId = null) : ICommand<ReminderSummary>;
 
 public sealed class CreateReminderCommandHandler : ICommandHandler<CreateReminderCommand, ReminderSummary>
 {
     private readonly IReminderWriteRepository _reminderWriteRepository;
     private readonly INoteReadRepository _noteReadRepository;
+    private readonly IWorkTaskWriteRepository? _taskWriteRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
 
@@ -32,9 +34,21 @@ public sealed class CreateReminderCommandHandler : ICommandHandler<CreateReminde
         INoteReadRepository noteReadRepository,
         IUnitOfWork unitOfWork,
         IUserContext userContext)
+        : this(reminderWriteRepository, noteReadRepository, null, unitOfWork, userContext)
+    {
+    }
+
+    /// <summary>El que usa la inyección de dependencias: el de más parámetros.</summary>
+    public CreateReminderCommandHandler(
+        IReminderWriteRepository reminderWriteRepository,
+        INoteReadRepository noteReadRepository,
+        IWorkTaskWriteRepository? taskWriteRepository,
+        IUnitOfWork unitOfWork,
+        IUserContext userContext)
     {
         _reminderWriteRepository = reminderWriteRepository;
         _noteReadRepository = noteReadRepository;
+        _taskWriteRepository = taskWriteRepository;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
     }
@@ -42,6 +56,29 @@ public sealed class CreateReminderCommandHandler : ICommandHandler<CreateReminde
     public async Task<Result<ReminderSummary>> Handle(CreateReminderCommand request, CancellationToken cancellationToken)
     {
         var userId = _userContext.RequireUserId();
+
+        // Nota o tarea, nunca las dos (specs/reminders «Nota y tarea a la vez»).
+        if (request.NoteId is not null && request.TaskId is not null)
+        {
+            return Result.Failure<ReminderSummary>(Reminder.NoteAndTask);
+        }
+
+        string? taskTitle = null;
+        WorkTaskId? taskId = null;
+        if (request.TaskId is { } requestedTaskId)
+        {
+            // Una tarea ajena es una que no existe (specs/reminders «Tarea ajena ligada»).
+            var task = _taskWriteRepository is null
+                ? null
+                : await _taskWriteRepository.GetOwnedAsync(requestedTaskId, userId, cancellationToken);
+            if (task is null)
+            {
+                return Result.Failure<ReminderSummary>(WorkTask.NotFound);
+            }
+
+            taskId = task.Id;
+            taskTitle = task.Title;
+        }
 
         string? noteTitle = null;
         NoteId? noteId = null;
@@ -59,7 +96,7 @@ public sealed class CreateReminderCommandHandler : ICommandHandler<CreateReminde
         }
 
         var reminder = Reminder.Create(
-            UserId.CreateFromDatabase(userId), request.Text, request.DueAtUtc, DateTime.UtcNow, noteId, request.Recurrence);
+            UserId.CreateFromDatabase(userId), request.Text, request.DueAtUtc, DateTime.UtcNow, noteId, request.Recurrence, taskId);
         if (reminder.IsFailure)
         {
             return Result.Failure<ReminderSummary>(reminder.Error);
@@ -68,6 +105,6 @@ public sealed class CreateReminderCommandHandler : ICommandHandler<CreateReminde
         await _reminderWriteRepository.CreateAsync(reminder.Value, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(ReminderSummary.From(reminder.Value, noteTitle));
+        return Result.Success(ReminderSummary.From(reminder.Value, noteTitle, taskTitle));
     }
 }

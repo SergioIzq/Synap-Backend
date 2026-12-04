@@ -343,6 +343,9 @@ internal sealed class FakeReminderRepository : IReminderWriteRepository, IRemind
     public Task<IReadOnlyList<ReminderSummary>> ListByNoteAsync(Guid userId, Guid noteId, CancellationToken cancellationToken = default)
         => Task.FromResult(Summaries(r => r.UserId.Value == userId && r.NoteId?.Value == noteId));
 
+    public Task<IReadOnlyList<ReminderSummary>> ListByTaskAsync(Guid userId, Guid taskId, CancellationToken cancellationToken = default)
+        => Task.FromResult(Summaries(r => r.UserId.Value == userId && r.TaskId?.Value == taskId));
+
     private IReadOnlyList<ReminderSummary> Summaries(Func<Reminder, bool> predicate)
         => _reminders
             .Where(r => r.DismissedAt is null && predicate(r))

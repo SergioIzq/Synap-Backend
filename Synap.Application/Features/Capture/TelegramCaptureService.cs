@@ -26,8 +26,8 @@ public sealed class TelegramCaptureService
     /// <summary>Elementos que se ofrecen para elegir (design.md D4).</summary>
     public const int PickerSize = 8;
 
-    /// <summary>Elementos que se envían al clasificador (design.md Risks).</summary>
-    public const int ClassifierElements = 200;
+    /// <summary>Elementos que se envían al clasificador, los más recientes (design.md Risks): acota los tokens por captura.</summary>
+    public const int ClassifierElements = 40;
 
     private readonly ITelegramCaptureRepository _captures;
     private readonly INoteWriteRepository _notes;

@@ -74,6 +74,8 @@ public sealed class CreateAreaCommandHandler : ICommandHandler<CreateAreaCommand
             return Result.Failure<Guid>(Area.DuplicateName);
         }
 
+        // Al final de sus hermanos (specs/ambitos «Nuevo al final»).
+        area.PlaceAt(await _areaWriteRepository.NextSiblingPositionAsync(userId, request.ParentId, cancellationToken));
         await _areaWriteRepository.CreateAsync(area, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success(area.Id.Value);
@@ -187,10 +189,57 @@ public sealed class MoveAreaCommandHandler : ICommandHandler<MoveAreaCommand>
             return Result.Failure(Area.DuplicateName);
         }
 
+        var changesParent = area.ParentId?.Value != request.ParentId;
         var moved = area.MoveTo(destination);
         if (moved.IsFailure)
         {
             return moved;
+        }
+
+        // Bajo otro padre queda al final de sus nuevos hermanos; en el mismo, conserva su sitio.
+        if (changesParent)
+        {
+            area.PlaceAt(await _areaWriteRepository.NextSiblingPositionAsync(userId, request.ParentId, cancellationToken));
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// Orden manual de los hijos de <paramref name="ParentId"/>, o de los ámbitos con null
+/// (specs/ambitos): <paramref name="AreaIds"/> son todos los hermanos no archivados en su nuevo orden.
+/// Un padre ajeno es un padre que no existe.
+/// </summary>
+public sealed record ReorderAreasCommand(Guid? ParentId, IReadOnlyList<Guid> AreaIds) : ICommand;
+
+public sealed class ReorderAreasCommandHandler : ICommandHandler<ReorderAreasCommand>
+{
+    private readonly IAreaWriteRepository _areaWriteRepository;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserContext _userContext;
+
+    public ReorderAreasCommandHandler(IAreaWriteRepository areaWriteRepository, IUnitOfWork unitOfWork, IUserContext userContext)
+    {
+        _areaWriteRepository = areaWriteRepository;
+        _unitOfWork = unitOfWork;
+        _userContext = userContext;
+    }
+
+    public async Task<Result> Handle(ReorderAreasCommand request, CancellationToken cancellationToken)
+    {
+        var userId = _userContext.RequireUserId();
+        if (request.ParentId is { } parentId && await _areaWriteRepository.GetOwnedAsync(parentId, userId, cancellationToken) is null)
+        {
+            return Result.Failure(Area.NotFound);
+        }
+
+        var siblings = await _areaWriteRepository.SiblingsAsync(userId, request.ParentId, cancellationToken);
+        var reordered = Area.Reorder(siblings, request.AreaIds ?? []);
+        if (reordered.IsFailure)
+        {
+            return reordered;
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

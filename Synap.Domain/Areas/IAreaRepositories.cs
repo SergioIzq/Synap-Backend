@@ -11,6 +11,12 @@ public interface IAreaWriteRepository : IWriteRepository<Area, AreaId>
     /// <summary>Si ya hay un hermano (mismo padre, null para ámbitos) con esa clave de nombre.</summary>
     Task<bool> SiblingNameExistsAsync(Guid userId, Guid? parentId, string nameKey, Guid? exceptAreaId, CancellationToken cancellationToken = default);
 
+    /// <summary>La posición detrás del último hermano (mismo padre, null para ámbitos), archivados incluidos.</summary>
+    Task<int> NextSiblingPositionAsync(Guid userId, Guid? parentId, CancellationToken cancellationToken = default);
+
+    /// <summary>Tracked: todos los hijos de un padre (null para los ámbitos), archivados incluidos.</summary>
+    Task<IReadOnlyList<Area>> SiblingsAsync(Guid userId, Guid? parentId, CancellationToken cancellationToken = default);
+
     /// <summary>Si tiene hijos o tareas, archivados o no.</summary>
     Task<bool> HasContentAsync(Guid areaId, CancellationToken cancellationToken = default);
 }
@@ -48,6 +54,7 @@ public sealed record AreaNode(
     string? Color,
     string? Icon,
     IReadOnlyList<string>? LevelNames,
+    int Position,
     int Pending,
     int Done,
     int Total);

@@ -47,6 +47,7 @@ public sealed class AreaConfiguration : IEntityTypeConfiguration<Area>
         builder.Property(a => a.Color).HasColumnName("color").HasMaxLength(20);
         builder.Property(a => a.Icon).HasColumnName("icon").HasMaxLength(40);
         builder.Property(a => a.ArchivedAt).HasColumnName("archived_at");
+        builder.Property(a => a.Position).HasColumnName("position").IsRequired();
 
         builder.Ignore(a => a.LevelNames);
         builder.Property<List<string>?>("_levelNames")

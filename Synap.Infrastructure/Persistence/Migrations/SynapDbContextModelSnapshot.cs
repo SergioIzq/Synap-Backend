@@ -22,6 +22,76 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Synap.Domain.Area", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("icon");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_key");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("_levelNames")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("level_names");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("UserId", "ParentId")
+                        .HasDatabaseName("idx_areas_user_parent");
+
+                    b.HasIndex("UserId", "ParentId", "NameKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_areas_user_parent_name");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("UserId", "ParentId", "NameKey"), false);
+
+                    b.ToTable("areas", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.Calendar", b =>
                 {
                     b.Property<Guid>("Id")
@@ -218,6 +288,43 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("calendar_events", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.ChecklistItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Done")
+                        .HasColumnType("boolean")
+                        .HasColumnName("done");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId", "Position")
+                        .HasDatabaseName("idx_task_checklist_items_task_position");
+
+                    b.ToTable("task_checklist_items", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -256,6 +363,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
 
                     b.Property<string>("Content")
                         .IsRequired()
@@ -305,6 +416,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("idx_notes_area_id")
+                        .HasFilter("area_id IS NOT NULL");
+
                     b.HasIndex("UserId", "FechaCreacion")
                         .HasDatabaseName("idx_notes_user_created");
 
@@ -346,6 +461,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("sent_at");
 
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -364,10 +483,17 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("NoteId");
 
+                    b.HasIndex("TaskId")
+                        .HasDatabaseName("idx_reminders_task_id")
+                        .HasFilter("task_id IS NOT NULL");
+
                     b.HasIndex("UserId")
                         .HasDatabaseName("idx_reminders_user_id");
 
-                    b.ToTable("reminders", (string)null);
+                    b.ToTable("reminders", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_reminders_note_or_task", "note_id IS NULL OR task_id IS NULL");
+                        });
                 });
 
             modelBuilder.Entity("Synap.Domain.Tag", b =>
@@ -514,6 +640,63 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.WorkTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<short>("Priority")
+                        .HasColumnType("smallint")
+                        .HasColumnName("priority");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DueDate")
+                        .HasDatabaseName("idx_tasks_due_date")
+                        .HasFilter("due_date IS NOT NULL");
+
+                    b.HasIndex("AreaId", "Status")
+                        .HasDatabaseName("idx_tasks_area_status");
+
+                    b.ToTable("tasks", (string)null);
+                });
+
             modelBuilder.Entity("note_tags", b =>
                 {
                     b.Property<Guid>("note_id")
@@ -527,6 +710,20 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasIndex("tag_id");
 
                     b.ToTable("note_tags", (string)null);
+                });
+
+            modelBuilder.Entity("Synap.Domain.Area", b =>
+                {
+                    b.HasOne("Synap.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Synap.Domain.Calendar", b =>
@@ -556,6 +753,15 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Synap.Domain.ChecklistItem", b =>
+                {
+                    b.HasOne("Synap.Domain.WorkTask", null)
+                        .WithMany("_items")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>
                 {
                     b.HasOne("Synap.Domain.User", null)
@@ -567,6 +773,11 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Synap.Domain.Note", b =>
                 {
+                    b.HasOne("Synap.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.OwnsOne("Synap.Domain.NoteMetadata", "Metadata", b1 =>
                         {
                             b1.Property<Guid>("NoteId")
@@ -606,10 +817,24 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasForeignKey("NoteId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Synap.Domain.WorkTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Synap.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.WorkTask", b =>
+                {
+                    b.HasOne("Synap.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -626,6 +851,11 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasForeignKey("tag_id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.WorkTask", b =>
+                {
+                    b.Navigation("_items");
                 });
 #pragma warning restore 612, 618
         }

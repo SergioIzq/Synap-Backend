@@ -60,6 +60,12 @@ public sealed class Note : AbsEntity<NoteId>
 
     public NoteMetadata? Metadata { get; private set; }
 
+    /// <summary>
+    /// El elemento del que cuelga la nota, o null (specs/knowledge-vault «Una nota puede pertenecer
+    /// a un elemento»). Que sea del usuario lo comprueba quien llama.
+    /// </summary>
+    public AreaId? AreaId { get; private set; }
+
     public IReadOnlyCollection<Tag> Tags => _tags.AsReadOnly();
 
     /// <summary>
@@ -102,6 +108,15 @@ public sealed class Note : AbsEntity<NoteId>
     public void MarkViewed()
     {
         LastViewedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Asigna, cambia o quita (null) el elemento. Como el estado, no mueve <see cref="UpdatedAt"/>:
+    /// colocar una nota no es editarla (ambitos-y-tareas design.md D5).
+    /// </summary>
+    public void SetArea(AreaId? areaId)
+    {
+        AreaId = areaId;
     }
 
     /// <summary>

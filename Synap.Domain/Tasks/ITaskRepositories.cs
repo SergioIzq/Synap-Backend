@@ -1,0 +1,83 @@
+using SergioIzq.Domain.Kernel.Interfaces.Repositories;
+using Synap.Shared.Domain.ValueObjects.Ids;
+
+namespace Synap.Domain;
+
+public interface IWorkTaskWriteRepository : IWriteRepository<WorkTask, WorkTaskId>
+{
+    /// <summary>
+    /// Tracked y con su checklist; null cuando no existe o su elemento es de otro usuario. La
+    /// propiedad se comprueba en la propia consulta, a través del elemento.
+    /// </summary>
+    Task<WorkTask?> GetOwnedAsync(Guid taskId, Guid userId, CancellationToken cancellationToken = default);
+}
+
+public interface IWorkTaskReadRepository
+{
+    /// <summary>
+    /// Las tareas de un elemento del usuario y, con <paramref name="includeDescendants"/>, las de
+    /// todos sus descendientes no archivados. Vacío para un elemento ajeno.
+    /// </summary>
+    Task<IReadOnlyList<TaskSummary>> ListByAreaAsync(Guid userId, Guid areaId, bool includeDescendants, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Las tareas con fecha límite en [<paramref name="from"/>, <paramref name="to"/>], en cualquier
+    /// estado, salvo las de elementos archivados o con un ancestro archivado (design.md D9).
+    /// </summary>
+    Task<IReadOnlyList<TaskSummary>> ListByDueRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+
+    /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Una tarea tal como la ven las listas, el tablero y el calendario. <paramref name="AreaColor"/>
+/// es el color efectivo: el del elemento o el de su ancestro más cercano que lo tenga.
+/// </summary>
+public sealed record TaskSummary(
+    Guid Id,
+    string Title,
+    string Status,
+    string Priority,
+    DateOnly? DueDate,
+    Guid AreaId,
+    string AreaName,
+    string? AreaColor,
+    int ChecklistDone,
+    int ChecklistTotal,
+    DateTime CreatedAt);
+
+public sealed record ChecklistItemView(Guid Id, string Text, bool Done, int Position)
+{
+    public static ChecklistItemView From(ChecklistItem item) => new(item.Id.Value, item.Text, item.Done, item.Position);
+}
+
+/// <summary>El detalle de una tarea, con su checklist y la ruta de su elemento.</summary>
+public sealed record TaskDetail(
+    Guid Id,
+    string Title,
+    string? Description,
+    string Status,
+    string Priority,
+    DateOnly? DueDate,
+    DateTime? CompletedAt,
+    DateTime CreatedAt,
+    DateTime UpdatedAt,
+    Guid AreaId,
+    IReadOnlyList<AreaCrumb> AreaPath,
+    IReadOnlyList<ChecklistItemView> Checklist)
+{
+    public static TaskDetail From(WorkTask task, IReadOnlyList<AreaCrumb> areaPath) => new(
+        task.Id.Value,
+        task.Title,
+        task.Description,
+        WorkTaskWire.ToWire(task.Status),
+        WorkTaskWire.ToWire(task.Priority),
+        task.DueDate,
+        task.CompletedAt,
+        task.FechaCreacion,
+        task.UpdatedAt,
+        task.AreaId.Value,
+        areaPath,
+        task.Checklist.Select(ChecklistItemView.From).ToList());
+}

@@ -47,12 +47,58 @@ public sealed class ReminderWriteRepository : AbsWriteRepository<Reminder, Remin
             .ToDictionaryAsync(u => u.Id, cancellationToken);
 
         var titles = await NoteTitlesAsync(due, cancellationToken);
+        var tasks = await TaskLabelsAsync(due, cancellationToken);
 
         return due.Select(reminder =>
         {
             owners.TryGetValue(reminder.UserId, out var owner);
-            return new DueReminder(reminder, owner?.TelegramChatId, owner?.Timezone, TitleOf(reminder, titles));
+            var task = reminder.TaskId is { } taskId && tasks.TryGetValue(taskId, out var label) ? label : default;
+            return new DueReminder(reminder, owner?.TelegramChatId, owner?.Timezone, TitleOf(reminder, titles), task.Title, task.Path);
         }).ToList();
+    }
+
+    /// <summary>
+    /// Título de cada tarea ligada y la ruta de su elemento («Montrel › ACME › Web») para el mensaje
+    /// entregado (ambitos-y-tareas design.md D5). La ruta se arma en memoria con los elementos de
+    /// los dueños: a esta escala es más simple que una CTE por recordatorio.
+    /// </summary>
+    private async Task<Dictionary<WorkTaskId, (string? Title, string? Path)>> TaskLabelsAsync(
+        List<Reminder> reminders, CancellationToken cancellationToken)
+    {
+        var taskIds = reminders.Where(r => r.TaskId is not null).Select(r => r.TaskId!.Value).Distinct().ToList();
+        if (taskIds.Count == 0)
+        {
+            return [];
+        }
+
+        var tasks = await _context.Set<WorkTask>()
+            .AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Title, t.AreaId })
+            .ToListAsync(cancellationToken);
+
+        var ownerIds = reminders.Where(r => r.TaskId is not null).Select(r => r.UserId).Distinct().ToList();
+        var areas = await _context.Set<Area>()
+            .AsNoTracking()
+            .Where(a => ownerIds.Contains(a.UserId))
+            .Select(a => new { a.Id, a.ParentId, a.Name })
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
+
+        string? PathOf(AreaId areaId)
+        {
+            var names = new List<string>();
+            AreaId? current = areaId;
+            while (current is { } id && areas.TryGetValue(id, out var area) && names.Count <= areas.Count)
+            {
+                names.Add(area.Name);
+                current = area.ParentId;
+            }
+
+            names.Reverse();
+            return names.Count == 0 ? null : string.Join(" › ", names);
+        }
+
+        return tasks.ToDictionary(t => t.Id, t => ((string?)t.Title, PathOf(t.AreaId)));
     }
 
     private async Task<Dictionary<NoteId, string?>> NoteTitlesAsync(List<Reminder> reminders, CancellationToken cancellationToken)
@@ -73,6 +119,28 @@ public sealed class ReminderWriteRepository : AbsWriteRepository<Reminder, Remin
         => reminder.NoteId is { } noteId && titles.TryGetValue(noteId, out var title) ? title : null;
 }
 
+public sealed class TaskReminderRepository : ITaskReminderRepository
+{
+    private readonly SynapDbContext _context;
+
+    public TaskReminderRepository(SynapDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<IReadOnlyList<Reminder>> ListPendingForTaskAsync(Guid taskId, CancellationToken cancellationToken = default)
+    {
+        var id = WorkTaskId.CreateFromDatabase(taskId);
+
+        // Pendiente es «no confirmado ni cancelado»: un recordatorio ya entregado pero sin
+        // confirmar también se cancela, porque si no una serie seguiría adelante.
+        return await _context.Set<Reminder>()
+            .AsTracking()
+            .Where(r => r.TaskId == id && r.DismissedAt == null)
+            .ToListAsync(cancellationToken);
+    }
+}
+
 public sealed class ReminderReadRepository : IReminderReadRepository
 {
     private readonly SynapDbContext _context;
@@ -83,16 +151,20 @@ public sealed class ReminderReadRepository : IReminderReadRepository
     }
 
     public Task<IReadOnlyList<ReminderSummary>> ListPendingByUserAsync(Guid userId, CancellationToken cancellationToken = default)
-        => ListAsync(userId, noteId: null, cancellationToken);
+        => ListAsync(userId, null, null, cancellationToken);
 
     public Task<IReadOnlyList<ReminderSummary>> ListByNoteAsync(Guid userId, Guid noteId, CancellationToken cancellationToken = default)
-        => ListAsync(userId, NoteId.CreateFromDatabase(noteId), cancellationToken);
+        => ListAsync(userId, NoteId.CreateFromDatabase(noteId), null, cancellationToken);
+
+    public Task<IReadOnlyList<ReminderSummary>> ListByTaskAsync(Guid userId, Guid taskId, CancellationToken cancellationToken = default)
+        => ListAsync(userId, null, WorkTaskId.CreateFromDatabase(taskId), cancellationToken);
 
     /// <summary>
-    /// Pending reminders, soonest first. Scoping by user id means a note that isn't theirs simply
-    /// has none (specs/reminders "Reminders never cross users").
+    /// Pending reminders, soonest first. Scoping by user id means a note or a task that isn't
+    /// theirs simply has none (specs/reminders "Reminders never cross users").
     /// </summary>
-    private async Task<IReadOnlyList<ReminderSummary>> ListAsync(Guid userId, NoteId? noteId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ReminderSummary>> ListAsync(
+        Guid userId, NoteId? noteId, WorkTaskId? taskId, CancellationToken cancellationToken)
     {
         var owner = UserId.CreateFromDatabase(userId);
         var query = _context.Set<Reminder>()
@@ -104,6 +176,11 @@ public sealed class ReminderReadRepository : IReminderReadRepository
             query = query.Where(r => r.NoteId == note);
         }
 
+        if (taskId is { } task)
+        {
+            query = query.Where(r => r.TaskId == task);
+        }
+
         // Mapped after loading, like memory entries: EF can't translate `.Value` on a
         // value-converted key (see AbsWriteRepository), and the list is small.
         var reminders = await query
@@ -112,7 +189,27 @@ public sealed class ReminderReadRepository : IReminderReadRepository
             .ToListAsync(cancellationToken);
 
         var titles = await TitlesAsync(reminders, cancellationToken);
-        return reminders.Select(r => ReminderSummary.From(r, ReminderWriteRepository.TitleOf(r, titles))).ToList();
+        var taskTitles = await TaskTitlesAsync(reminders, cancellationToken);
+        return reminders
+            .Select(r => ReminderSummary.From(
+                r,
+                ReminderWriteRepository.TitleOf(r, titles),
+                r.TaskId is { } id && taskTitles.TryGetValue(id, out var title) ? title : null))
+            .ToList();
+    }
+
+    private async Task<Dictionary<WorkTaskId, string>> TaskTitlesAsync(List<Reminder> reminders, CancellationToken cancellationToken)
+    {
+        var taskIds = reminders.Where(r => r.TaskId is not null).Select(r => r.TaskId!.Value).Distinct().ToList();
+        if (taskIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await _context.Set<WorkTask>()
+            .AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, t => t.Title, cancellationToken);
     }
 
     private async Task<Dictionary<NoteId, string?>> TitlesAsync(List<Reminder> reminders, CancellationToken cancellationToken)

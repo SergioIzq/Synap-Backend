@@ -48,6 +48,18 @@ public sealed class NoteConfiguration : IEntityTypeConfiguration<Note>
 
         builder.Property(n => n.StatusChangedAt).HasColumnName("status_changed_at");
 
+        // Borrar el elemento deja la nota sin elemento (specs/ambitos «Elemento vacío con notas»).
+        builder.Property(n => n.AreaId)
+            .HasColumnName("area_id")
+            .HasConversion(areaId => areaId!.Value.Value, value => AreaId.CreateFromDatabase(value));
+
+        builder.HasOne<Area>()
+            .WithMany()
+            .HasForeignKey(n => n.AreaId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(n => n.AreaId).HasDatabaseName("idx_notes_area_id").HasFilter("area_id IS NOT NULL");
+
         builder.Property(n => n.LastViewedAt).HasColumnName("last_viewed_at");
         builder.Property(n => n.LastResurfacedAt).HasColumnName("last_resurfaced_at");
 

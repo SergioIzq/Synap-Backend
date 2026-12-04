@@ -38,6 +38,10 @@ public sealed class ReminderConfiguration : IEntityTypeConfiguration<Reminder>
             .HasColumnName("note_id")
             .HasConversion(noteId => noteId!.Value.Value, value => NoteId.CreateFromDatabase(value));
 
+        builder.Property(r => r.TaskId)
+            .HasColumnName("task_id")
+            .HasConversion(taskId => taskId!.Value.Value, value => WorkTaskId.CreateFromDatabase(value));
+
         builder.Property(r => r.DueAt).HasColumnName("due_at").IsRequired();
         builder.Property(r => r.SentAt).HasColumnName("sent_at");
         builder.Property(r => r.DismissedAt).HasColumnName("dismissed_at");
@@ -67,7 +71,18 @@ public sealed class ReminderConfiguration : IEntityTypeConfiguration<Reminder>
             .HasForeignKey(r => r.NoteId)
             .OnDelete(DeleteBehavior.SetNull);
 
+        // Igual que con una nota: una tarea borrada deja sus recordatorios en pie, sin el enlace
+        // (specs/reminders «Una tarea borrada deja sus recordatorios en pie»).
+        builder.HasOne<WorkTask>()
+            .WithMany()
+            .HasForeignKey(r => r.TaskId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        // Nota o tarea, nunca las dos (ambitos-y-tareas design.md D5).
+        builder.ToTable(t => t.HasCheckConstraint("ck_reminders_note_or_task", "note_id IS NULL OR task_id IS NULL"));
+
         builder.HasIndex(r => r.UserId).HasDatabaseName("idx_reminders_user_id");
+        builder.HasIndex(r => r.TaskId).HasDatabaseName("idx_reminders_task_id").HasFilter("task_id IS NOT NULL");
 
         // What the delivery poller sweeps every minute (design.md Decision 1): the filter keeps the
         // index to the handful of rows still waiting rather than every reminder ever created.

@@ -7,6 +7,7 @@ using Synap.Application.Features.Notes.Commands.Create;
 using Synap.Application.Features.Notes.Commands.Delete;
 using Synap.Application.Features.Notes.Commands.MarkViewed;
 using Synap.Application.Features.Notes.Commands.QuickCapture;
+using Synap.Application.Features.Notes.Commands.SetArea;
 using Synap.Application.Features.Notes.Commands.SetStatus;
 using Synap.Application.Features.Notes.Commands.Update;
 using Synap.Application.Features.Notes.Queries;
@@ -48,6 +49,14 @@ public class NotesController : AbsController
     public async Task<IActionResult> SetStatus(Guid id, [FromBody] SetStatusRequest request)
         => await SendAndHandleAsync(new SetNoteStatusCommand(id, request.Status));
 
+    /// <summary>
+    /// Asigna, cambia o quita (areaId null) el elemento de la nota, sin mover su fecha de
+    /// modificación (ambitos-y-tareas design.md D5).
+    /// </summary>
+    [HttpPatch("{id:guid}/area")]
+    public async Task<IActionResult> SetArea(Guid id, [FromBody] SetAreaRequest request)
+        => await SendAndHandleAsync(new SetNoteAreaCommand(id, request.AreaId));
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
         => await SendAndHandleAsync(new DeleteNoteCommand(id));
@@ -73,8 +82,9 @@ public class NotesController : AbsController
         [FromQuery] string? type,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = NoteSearchCriteria.DefaultPageSize,
-        [FromQuery] string? status = null)
-        => await SendAndHandleAsync(new SearchNotesQuery(q, tag, type, page, pageSize, status));
+        [FromQuery] string? status = null,
+        [FromQuery] Guid? areaId = null)
+        => await SendAndHandleAsync(new SearchNotesQuery(q, tag, type, page, pageSize, status, areaId));
 
     [HttpGet("{id:guid}/related")]
     public async Task<IActionResult> GetRelated(Guid id)
@@ -117,4 +127,6 @@ public class NotesController : AbsController
     public sealed record SetStatusRequest(string? Status);
 
     public sealed record AddTagRequest(string TagName);
+
+    public sealed record SetAreaRequest(Guid? AreaId);
 }

@@ -26,7 +26,7 @@ public interface INoteReadRepository
 /// except completed, unmarked notes included (note-status design.md Decision 4).
 /// </summary>
 public sealed record NoteSearchCriteria(
-    string? SearchTerm, string? Tag, NoteType? Type, int Page, int PageSize, NoteStatusFilter? Status = null)
+    string? SearchTerm, string? Tag, NoteType? Type, int Page, int PageSize, NoteStatusFilter? Status = null, Guid? AreaId = null)
 {
     /// <summary>Never null in practice: an omitted filter is the default one.</summary>
     public NoteStatusFilter StatusFilter => Status ?? NoteStatusFilter.Default;

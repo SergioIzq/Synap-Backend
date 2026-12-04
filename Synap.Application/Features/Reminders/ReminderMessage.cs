@@ -35,11 +35,16 @@ public static class ReminderMessage
 
     private const string Separator = ":";
 
-    public static TelegramMessage For(Reminder reminder, string chatId, string? noteTitle, string? appBaseUrl)
-        => new(chatId, Text(reminder, noteTitle, appBaseUrl), Buttons(reminder));
+    public static TelegramMessage For(
+        Reminder reminder, string chatId, string? noteTitle, string? appBaseUrl, string? taskTitle = null, string? taskPath = null)
+        => new(chatId, Text(reminder, noteTitle, appBaseUrl, taskTitle, taskPath), Buttons(reminder));
 
-    /// <summary>The reminder itself, then a link to the note when there is one.</summary>
-    public static string Text(Reminder reminder, string? noteTitle, string? appBaseUrl)
+    /// <summary>
+    /// The reminder itself, then a link to the note when there is one. Ligado a una tarea: su título,
+    /// la ruta de su elemento («Montrel › ACME › Web») y un enlace a la tarea (ambitos-y-tareas
+    /// design.md D5). Los botones no cambian.
+    /// </summary>
+    public static string Text(Reminder reminder, string? noteTitle, string? appBaseUrl, string? taskTitle = null, string? taskPath = null)
     {
         var text = $"🔔 <b>{Escape(reminder.Text)}</b>";
 
@@ -47,6 +52,19 @@ public static class ReminderMessage
         {
             var label = string.IsNullOrWhiteSpace(noteTitle) ? "Ver la nota" : Escape(noteTitle);
             text += $"\n\n📄 <a href=\"{appBaseUrl.TrimEnd('/')}/app/notes/{noteId.Value}\">{label}</a>";
+        }
+
+        if (reminder.TaskId is { } taskId)
+        {
+            var label = string.IsNullOrWhiteSpace(taskTitle) ? "Ver la tarea" : Escape(taskTitle);
+            text += string.IsNullOrWhiteSpace(appBaseUrl)
+                ? $"\n\n☑️ {label}"
+                : $"\n\n☑️ <a href=\"{appBaseUrl.TrimEnd('/')}/app/tareas/{taskId.Value}\">{label}</a>";
+
+            if (!string.IsNullOrWhiteSpace(taskPath))
+            {
+                text += $"\n📁 {Escape(taskPath)}";
+            }
         }
 
         if (reminder.Recurrence is { } recurrence)

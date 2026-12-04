@@ -4,3 +4,83 @@ GET {{Synap.Api_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+### ---- Ámbitos y tareas (ambitos-y-tareas) ----
+# Pega el token de /api/auth/login en @token. Un id de otro usuario devuelve 404.
+@token = <jwt>
+@areaId = 00000000-0000-0000-0000-000000000000
+@taskId = 00000000-0000-0000-0000-000000000000
+
+### Árbol de elementos con contadores
+GET {{Synap.Api_HostAddress}}/api/areas/tree
+Authorization: Bearer {{token}}
+
+### Crear un ámbito con niveles
+POST {{Synap.Api_HostAddress}}/api/areas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Montrel", "levelNames": ["Cliente", "Proyecto"], "color": "blue", "icon": "briefcase" }
+
+### Crear un hijo
+POST {{Synap.Api_HostAddress}}/api/areas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "parentId": "{{areaId}}", "name": "ACME" }
+
+### Detalle de un elemento (ruta, hijos y tipo sugerido)
+GET {{Synap.Api_HostAddress}}/api/areas/{{areaId}}
+Authorization: Bearer {{token}}
+
+### Mover a la raíz
+POST {{Synap.Api_HostAddress}}/api/areas/{{areaId}}/move
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "parentId": null }
+
+### Archivar y restaurar
+POST {{Synap.Api_HostAddress}}/api/areas/{{areaId}}/archive
+Authorization: Bearer {{token}}
+
+###
+POST {{Synap.Api_HostAddress}}/api/areas/{{areaId}}/restore
+Authorization: Bearer {{token}}
+
+### Archivados
+GET {{Synap.Api_HostAddress}}/api/areas/archived
+Authorization: Bearer {{token}}
+
+### Tareas del elemento y sus descendientes
+GET {{Synap.Api_HostAddress}}/api/areas/{{areaId}}/tasks?includeDescendants=true
+Authorization: Bearer {{token}}
+
+### Crear tarea
+POST {{Synap.Api_HostAddress}}/api/tasks
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "areaId": "{{areaId}}", "title": "Enviar presupuesto", "priority": "high", "dueDate": "2026-12-15" }
+
+### Cambiar estado (completar cancela sus recordatorios pendientes)
+PATCH {{Synap.Api_HostAddress}}/api/tasks/{{taskId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "done" }
+
+### Añadir ítem al checklist
+POST {{Synap.Api_HostAddress}}/api/tasks/{{taskId}}/checklist
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "text": "Revisar importes" }
+
+### Tareas por fecha límite para el calendario (máximo 62 días)
+GET {{Synap.Api_HostAddress}}/api/tasks?dueFrom=2026-12-01&dueTo=2026-12-31
+Authorization: Bearer {{token}}
+
+### Recordatorios de una tarea
+GET {{Synap.Api_HostAddress}}/api/reminders/task/{{taskId}}
+Authorization: Bearer {{token}}

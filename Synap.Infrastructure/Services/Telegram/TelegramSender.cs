@@ -57,7 +57,11 @@ public sealed class TelegramSender : ITelegramSender
         return await CallAsync("sendMessage", payload, cancellationToken);
     }
 
-    public async Task<bool> EditAsync(string chatId, long messageId, string text, CancellationToken cancellationToken = default)
+    public Task<bool> EditAsync(string chatId, long messageId, string text, CancellationToken cancellationToken = default)
+        => EditAsync(chatId, messageId, text, [], cancellationToken);
+
+    public async Task<bool> EditAsync(
+        string chatId, long messageId, string text, IReadOnlyList<TelegramButton> buttons, CancellationToken cancellationToken = default)
     {
         if (!IsEnabled)
         {
@@ -70,11 +74,60 @@ public sealed class TelegramSender : ITelegramSender
             ["message_id"] = messageId,
             ["text"] = text,
             ["parse_mode"] = "HTML",
+            ["link_preview_options"] = new JsonObject { ["is_disabled"] = true },
             // Omitting reply_markup leaves the old buttons in place, so it is cleared explicitly.
-            ["reply_markup"] = new JsonObject { ["inline_keyboard"] = new JsonArray() },
+            ["reply_markup"] = buttons.Count > 0 && _settings.InlineButtons
+                ? Keyboard(buttons)
+                : new JsonObject { ["inline_keyboard"] = new JsonArray() },
         };
 
         return await CallAsync("editMessageText", payload, cancellationToken);
+    }
+
+    /// <summary>Lo que Telegram deja descargar a un bot (getFile).</summary>
+    public const int MaxDownloadBytes = 20 * 1024 * 1024;
+
+    public async Task<byte[]?> DownloadFileAsync(string fileId, CancellationToken cancellationToken = default)
+    {
+        if (!IsEnabled)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var info = await _httpClient.PostAsJsonAsync(
+                $"/bot{_settings.BotToken}/getFile", new JsonObject { ["file_id"] = fileId }, cancellationToken);
+            if (!info.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Telegram getFile was refused with {Status}", (int)info.StatusCode);
+                return null;
+            }
+
+            var json = await info.Content.ReadFromJsonAsync<JsonObject>(cancellationToken);
+            var path = json?["result"]?["file_path"]?.GetValue<string>();
+            var size = json?["result"]?["file_size"]?.GetValue<long>() ?? 0;
+            if (string.IsNullOrWhiteSpace(path) || size > MaxDownloadBytes)
+            {
+                return null;
+            }
+
+            using var file = await _httpClient.GetAsync($"/file/bot{_settings.BotToken}/{path}", cancellationToken);
+            if (!file.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Telegram file download was refused with {Status}", (int)file.StatusCode);
+                return null;
+            }
+
+            var bytes = await file.Content.ReadAsByteArrayAsync(cancellationToken);
+            return bytes.Length > MaxDownloadBytes ? null : bytes;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Nunca el token en el registro: va en la ruta de la petición, no en el tipo de la excepción.
+            _logger.LogWarning("A Telegram file could not be downloaded ({Exception})", exception.GetType().Name);
+            return null;
+        }
     }
 
     public async Task AnswerCallbackAsync(string callbackId, string? toast = null, CancellationToken cancellationToken = default)

@@ -4,15 +4,16 @@ using SergioIzq.Application.Kernel.Messaging;
 using SergioIzq.Domain.Kernel.Abstractions.Results;
 using SergioIzq.Domain.Kernel.Interfaces;
 using Synap.Application.Features.Briefing;
+using Synap.Application.Features.Capture;
 using Synap.Domain;
 using Synap.Shared.Application.Interfaces;
 
 namespace Synap.Application.Features.Reminders.Commands;
 
 /// <summary>
-/// One update from the Telegram webhook (assistant-reminders design.md Decision 4): either a
-/// message the user typed - only `/start &lt;code&gt;` means anything to us - or a press on one of
-/// a delivered reminder's buttons.
+/// One update from the Telegram webhook (assistant-reminders design.md Decision 4): a command
+/// (`/start &lt;code&gt;`, `/briefing`), any other message from a linked chat, which becomes a
+/// capture (captura-por-telegram), or a press on a reminder's or a capture's buttons.
 ///
 /// Runs unauthenticated: the chat id, and the link code before it, are the only things that tie an
 /// update to an account. Every path here is silent about users it doesn't act on.
@@ -22,7 +23,15 @@ public sealed record ProcessTelegramUpdateCommand(TelegramUpdate Update) : IComm
 /// <summary>Only the fields Synap uses, mapped from Telegram's much larger update object.</summary>
 public sealed record TelegramUpdate(TelegramIncomingMessage? Message, TelegramCallback? Callback);
 
-public sealed record TelegramIncomingMessage(string ChatId, string? Text);
+/// <summary>
+/// Un mensaje del usuario. <paramref name="MessageId"/> identifica el reintento de Telegram;
+/// <paramref name="Voice"/> es un mensaje de voz; <paramref name="Unsupported"/> marca una foto,
+/// un documento u otro contenido que no es texto ni voz (captura-por-telegram).
+/// </summary>
+public sealed record TelegramIncomingMessage(string ChatId, string? Text, long MessageId = 0, TelegramVoice? Voice = null, bool Unsupported = false);
+
+/// <summary>Un mensaje de voz: el fichero que hay que pedir a Telegram y su duración en segundos.</summary>
+public sealed record TelegramVoice(string FileId, int DurationSeconds);
 
 public sealed record TelegramCallback(string CallbackId, string ChatId, long MessageId, string? Data);
 
@@ -46,6 +55,7 @@ public sealed class ProcessTelegramUpdateCommandHandler : ICommandHandler<Proces
     private readonly ITelegramSender _telegramSender;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ProcessTelegramUpdateCommandHandler> _logger;
+    private readonly TelegramCaptureService _captureService;
 
     public ProcessTelegramUpdateCommandHandler(
         ISender sender,
@@ -54,7 +64,8 @@ public sealed class ProcessTelegramUpdateCommandHandler : ICommandHandler<Proces
         BriefingDispatcher briefingDispatcher,
         ITelegramSender telegramSender,
         IUnitOfWork unitOfWork,
-        ILogger<ProcessTelegramUpdateCommandHandler> logger)
+        ILogger<ProcessTelegramUpdateCommandHandler> logger,
+        TelegramCaptureService captureService)
     {
         _sender = sender;
         _reminderWriteRepository = reminderWriteRepository;
@@ -63,6 +74,7 @@ public sealed class ProcessTelegramUpdateCommandHandler : ICommandHandler<Proces
         _telegramSender = telegramSender;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _captureService = captureService;
     }
 
     public async Task<Result> Handle(ProcessTelegramUpdateCommand request, CancellationToken cancellationToken)
@@ -80,35 +92,50 @@ public sealed class ProcessTelegramUpdateCommandHandler : ICommandHandler<Proces
         return Result.Success();
     }
 
-    // ---- /start <code> (task 6.2) ----
+    // ---- Mensajes: comandos (/start <code>, /briefing) y capturas ----
 
     private async Task HandleMessageAsync(TelegramIncomingMessage message, CancellationToken cancellationToken)
     {
         var text = message.Text?.Trim();
-        if (string.IsNullOrEmpty(text))
+
+        // Los comandos siguen como siempre; todo lo demás es una captura (specs/captura-telegram).
+        if (text is not null && text.StartsWith('/'))
         {
+            await HandleCommandAsync(message.ChatId, text, cancellationToken);
+            return;
+        }
+
+        var owner = await _userReadRepository.GetByTelegramChatIdAsync(message.ChatId, cancellationToken);
+        if (owner is null)
+        {
+            // Un chat sin cuenta recibe lo mismo que hoy: no aprende si existe alguna.
             await ReplyAsync(message.ChatId, UnknownCommandMessage, cancellationToken);
             return;
         }
 
+        await _captureService.HandleMessageAsync(owner, message, cancellationToken);
+    }
+
+    private async Task HandleCommandAsync(string chatId, string text, CancellationToken cancellationToken)
+    {
         if (text.StartsWith(BriefingCommand, StringComparison.OrdinalIgnoreCase))
         {
-            await HandleBriefingAsync(message.ChatId, cancellationToken);
+            await HandleBriefingAsync(chatId, cancellationToken);
             return;
         }
 
         if (!text.StartsWith("/start", StringComparison.OrdinalIgnoreCase))
         {
-            await ReplyAsync(message.ChatId, UnknownCommandMessage, cancellationToken);
+            await ReplyAsync(chatId, UnknownCommandMessage, cancellationToken);
             return;
         }
 
         var code = text["/start".Length..].Trim();
-        var linked = await _sender.Send(new CompleteTelegramLinkCommand(code, message.ChatId), cancellationToken);
+        var linked = await _sender.Send(new CompleteTelegramLinkCommand(code, chatId), cancellationToken);
 
         // The same message whether the code was unknown, expired or already used: nothing about any
         // account leaks to whoever sent it (specs/reminders "Unknown code").
-        await ReplyAsync(message.ChatId, linked is { IsSuccess: true, Value: true } ? LinkedMessage : LinkFailedMessage, cancellationToken);
+        await ReplyAsync(chatId, linked is { IsSuccess: true, Value: true } ? LinkedMessage : LinkFailedMessage, cancellationToken);
     }
 
     // ---- /briefing (daily-briefing task 5.4) ----
@@ -142,6 +169,20 @@ public sealed class ProcessTelegramUpdateCommandHandler : ICommandHandler<Proces
 
     private async Task HandleCallbackAsync(TelegramCallback callback, CancellationToken cancellationToken)
     {
+        if (CaptureMessage.Parse(callback.Data) is { } capture)
+        {
+            var captureOwner = await _userReadRepository.GetByTelegramChatIdAsync(callback.ChatId, cancellationToken);
+            if (captureOwner is null)
+            {
+                // Chat sin vincular o desvinculado: el botón no hace nada (specs/captura-telegram).
+                await _telegramSender.AnswerCallbackAsync(callback.CallbackId, cancellationToken: cancellationToken);
+                return;
+            }
+
+            await _captureService.HandleCallbackAsync(captureOwner, callback, capture, cancellationToken);
+            return;
+        }
+
         var parsed = ReminderMessage.Parse(callback.Data);
         if (parsed is null)
         {

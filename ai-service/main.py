@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import assistant, embeddings, health, llm, notes, search
+from app.api import assistant, capture, embeddings, health, llm, notes, search
 from app.core.db import close_pool, init_pool
 from app.embeddings.model import get_embedding_model
 from app.embeddings.reindex import run_reindex
@@ -32,3 +32,4 @@ app.include_router(notes.router)
 app.include_router(assistant.router)
 app.include_router(llm.router)
 app.include_router(search.router)
+app.include_router(capture.router)

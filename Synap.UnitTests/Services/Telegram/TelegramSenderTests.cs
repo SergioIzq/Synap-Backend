@@ -219,6 +219,41 @@ public class TelegramSenderTests
             => Records.Add(formatter(state, exception));
     }
 
+    [Fact]
+    public async Task Editing_with_buttons_keeps_them_under_the_message()
+    {
+        var (sender, handler) = Build(On());
+
+        Assert.True(await sender.EditAsync("123", 7, "Tarea creada", [new TelegramButton("↩️ Deshacer", "cap:u:5")]));
+
+        var request = Assert.Single(handler.Requests);
+        Assert.EndsWith("/editMessageText", request.Path);
+        Assert.Contains("\"callback_data\":\"cap:u:5\"", request.Body);
+    }
+
+    [Fact]
+    public async Task Downloading_a_file_asks_for_its_path_and_then_fetches_it()
+    {
+        const string body = "{\"ok\":true,\"result\":{\"file_path\":\"voice/a.oga\",\"file_size\":3}}";
+        var (sender, handler) = Build(On(), body: body);
+
+        var bytes = await sender.DownloadFileAsync("file-1");
+
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(body), bytes);
+        Assert.Equal($"/bot{Token}/getFile", handler.Requests[0].Path);
+        Assert.Contains("file-1", handler.Requests[0].Body);
+        Assert.Equal($"/file/bot{Token}/voice/a.oga", handler.Requests[1].Path);
+    }
+
+    [Fact]
+    public async Task A_file_too_big_for_a_bot_is_not_downloaded()
+    {
+        var (sender, handler) = Build(On(), body: "{\"ok\":true,\"result\":{\"file_path\":\"v.oga\",\"file_size\":30000000}}");
+
+        Assert.Null(await sender.DownloadFileAsync("file-1"));
+        Assert.Single(handler.Requests);
+    }
+
     private sealed class RecordingHandler(HttpStatusCode status, string body) : HttpMessageHandler
     {
         public List<SentRequest> Requests { get; } = [];

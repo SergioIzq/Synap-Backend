@@ -292,6 +292,62 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("calendar_events", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.Capture.TelegramCapture", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ChatId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("chat_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("ReminderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reminder_id");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<bool>("Undone")
+                        .HasColumnType("boolean")
+                        .HasColumnName("undone");
+
+                    b.Property<long>("UpdateMessageId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("update_message_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ChatId", "UpdateMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_capturas_telegram_chat_message");
+
+                    b.ToTable("capturas_telegram", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.ChecklistItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -753,6 +809,15 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasOne("Synap.Domain.Calendar", null)
                         .WithMany()
                         .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.Capture.TelegramCapture", b =>
+                {
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

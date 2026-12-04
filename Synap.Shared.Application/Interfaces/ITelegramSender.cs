@@ -44,6 +44,21 @@ public interface ITelegramSender
     Task<bool> EditAsync(string chatId, long messageId, string text, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Como <see cref="EditAsync(string, long, string, CancellationToken)"/>, pero dejando estos
+    /// botones bajo el mensaje: una captura sigue ofreciendo sus opciones tras corregirla
+    /// (captura-por-telegram design.md D6).
+    /// </summary>
+    Task<bool> EditAsync(string chatId, long messageId, string text, IReadOnlyList<TelegramButton> buttons, CancellationToken cancellationToken = default)
+        => EditAsync(chatId, messageId, text, cancellationToken);
+
+    /// <summary>
+    /// Descarga un fichero que el usuario envió al bot, como un mensaje de voz (design.md D5).
+    /// Null ante cualquier fallo o si pasa del tamaño que Telegram deja descargar a un bot.
+    /// </summary>
+    Task<byte[]?> DownloadFileAsync(string fileId, CancellationToken cancellationToken = default)
+        => Task.FromResult<byte[]?>(null);
+
+    /// <summary>
     /// Acknowledges a button press so Telegram stops showing its loading state. Best effort: a
     /// failure here never changes what happened to the reminder.
     /// </summary>

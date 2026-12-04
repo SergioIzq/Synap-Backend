@@ -35,6 +35,7 @@ public sealed class Area : AbsEntity<AreaId>
     public static readonly Error ArchivedParent = Error.Validation("No se puede crear nada dentro de un elemento archivado.");
     public static readonly Error ArchivedDestination = Error.Validation("No se puede mover a un elemento archivado.");
     public static readonly Error CyclicMove = Error.Validation("No se puede mover un elemento dentro de sí mismo ni de uno de sus descendientes.");
+    public static readonly Error InvalidOrder = Error.Validation("El nuevo orden debe incluir exactamente a todos los elementos visibles de ese nivel.");
     public static readonly Error HasContent = Error.Validation("El elemento tiene contenido (elementos o tareas). Puedes archivarlo en lugar de borrarlo.");
 
     private List<string>? _levelNames;
@@ -75,6 +76,9 @@ public sealed class Area : AbsEntity<AreaId>
     public IReadOnlyList<string>? LevelNames => _levelNames;
 
     public DateTime? ArchivedAt { get; private set; }
+
+    /// <summary>Orden manual entre hermanos (design.md D3): 0 es el primero.</summary>
+    public int Position { get; private set; }
 
     public bool IsRoot => ParentId is null;
 
@@ -161,6 +165,32 @@ public sealed class Area : AbsEntity<AreaId>
         if (parentId is not null)
         {
             _levelNames = null;
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Al crear o mover bajo otro padre, quien llama lo pone detrás de sus nuevos hermanos.</summary>
+    public void PlaceAt(int position) => Position = position;
+
+    /// <summary>
+    /// Reordena a todos los hijos de un mismo padre (o a los ámbitos). <paramref name="orderedIds"/>
+    /// debe contener exactamente a los no archivados, que pasan a 0..n-1; los archivados conservan su
+    /// orden relativo detrás, para volver a su sitio al restaurarlos (specs/ambitos).
+    /// </summary>
+    public static Result Reorder(IReadOnlyList<Area> siblings, IReadOnlyList<Guid> orderedIds)
+    {
+        var visible = siblings.Where(a => a.ArchivedAt is null).ToDictionary(a => a.Id.Value);
+        if (orderedIds.Count != visible.Count || orderedIds.Distinct().Count() != orderedIds.Count || !orderedIds.All(visible.ContainsKey))
+        {
+            return Result.Failure(InvalidOrder);
+        }
+
+        var archived = siblings.Where(a => a.ArchivedAt is not null).OrderBy(a => a.Position).ThenBy(a => a.NameKey).ToList();
+        var ordered = orderedIds.Select(id => visible[id]).Concat(archived).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Position = i;
         }
 
         return Result.Success();

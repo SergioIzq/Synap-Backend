@@ -45,6 +45,16 @@ public class AreasController : AbsController
     public async Task<IActionResult> Move(Guid id, [FromBody] MoveAreaRequest request)
         => await SendAndHandleAsync(new MoveAreaCommand(id, request.ParentId));
 
+    /// <summary>El orden manual de los ámbitos: todos los no archivados, en su nuevo orden.</summary>
+    [HttpPut("order")]
+    public async Task<IActionResult> OrderRoots([FromBody] OrderRequest request)
+        => await SendAndHandleAsync(new ReorderAreasCommand(null, request.AreaIds ?? []));
+
+    /// <summary>El orden manual de los hijos de un elemento: todos los no archivados, en su nuevo orden.</summary>
+    [HttpPut("{id:guid}/children/order")]
+    public async Task<IActionResult> OrderChildren(Guid id, [FromBody] OrderRequest request)
+        => await SendAndHandleAsync(new ReorderAreasCommand(id, request.AreaIds ?? []));
+
     [HttpPost("{id:guid}/archive")]
     public async Task<IActionResult> Archive(Guid id)
         => await SendAndHandleAsync(new SetAreaArchivedCommand(id, true));
@@ -70,4 +80,6 @@ public class AreasController : AbsController
         IReadOnlyList<string>? LevelNames = null);
 
     public sealed record MoveAreaRequest(Guid? ParentId);
+
+    public sealed record OrderRequest(IReadOnlyList<Guid>? AreaIds);
 }

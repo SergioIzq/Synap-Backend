@@ -147,4 +147,57 @@ public class AreaTests
         area.Restore();
         Assert.Null(area.ArchivedAt);
     }
+
+    // ---- Orden manual (tarea 1.14) ----
+
+    private static List<Area> Children(params string[] names)
+    {
+        var parent = Root();
+        var children = names.Select(n => Area.CreateChild(parent.UserId, parent.Id, n, null, null, null).Value).ToList();
+        for (var i = 0; i < children.Count; i++)
+        {
+            children[i].PlaceAt(i);
+        }
+
+        return children;
+    }
+
+    [Fact]
+    public void Reordering_writes_positions_in_the_given_order()
+    {
+        var children = Children("Cuarto", "Primero", "Segundo", "Tercero");
+        var byName = children.ToDictionary(c => c.Name);
+
+        var result = Area.Reorder(children, new[] { "Primero", "Segundo", "Tercero", "Cuarto" }.Select(n => byName[n].Id.Value).ToList());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["Primero", "Segundo", "Tercero", "Cuarto"], children.OrderBy(c => c.Position).Select(c => c.Name));
+    }
+
+    [Fact]
+    public void An_incomplete_duplicated_or_foreign_order_is_rejected_and_nothing_changes()
+    {
+        var children = Children("A", "B", "C");
+        var ids = children.Select(c => c.Id.Value).ToList();
+
+        foreach (var order in new List<Guid>[] { [ids[2], ids[0]], [ids[2], ids[0], ids[0]], [ids[2], ids[1], Guid.NewGuid()] })
+        {
+            var result = Area.Reorder(children, order);
+            Assert.Equal(Area.InvalidOrder, result.Error);
+        }
+
+        Assert.Equal([0, 1, 2], children.Select(c => c.Position));
+    }
+
+    [Fact]
+    public void Archived_siblings_are_left_out_of_the_order_and_keep_their_place_behind()
+    {
+        var children = Children("A", "B", "C");
+        children[1].Archive(DateTime.UtcNow);
+
+        var result = Area.Reorder(children, [children[2].Id.Value, children[0].Id.Value]);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["C", "A", "B"], children.OrderBy(c => c.Position).Select(c => c.Name));
+    }
 }

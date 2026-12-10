@@ -146,6 +146,41 @@ public class WorkTaskTests
         Assert.Equal(WorkTask.ChecklistFull, task.AddItem("Uno más", Now).Error);
     }
 
+    /// <summary>crear-tarea-con-checklist tarea 1.1: la checklist inicial al crear (D1).</summary>
+    [Fact]
+    public void A_task_can_be_created_with_its_checklist_in_order_and_unchecked()
+    {
+        var task = WorkTask.Create(Area, "Preparar viaje", null, null, null, null, ["reservar hotel", "sacar billetes", "hacer maleta"]).Value;
+
+        Assert.Equal(["reservar hotel", "sacar billetes", "hacer maleta"], task.Checklist.Select(i => i.Text));
+        Assert.All(task.Checklist, i => Assert.False(i.Done));
+        Assert.Equal(0, task.ChecklistDone);
+        Assert.Equal(task.FechaCreacion, task.UpdatedAt);
+    }
+
+    [Fact]
+    public void An_empty_initial_checklist_is_no_checklist()
+        => Assert.Empty(WorkTask.Create(Area, "Ok", null, null, null, null, []).Value.Checklist);
+
+    [Fact]
+    public void An_initial_checklist_holds_at_most_one_hundred_items()
+    {
+        var hundred = Enumerable.Range(0, WorkTask.MaxChecklistItems).Select(i => $"Paso {i}").ToList();
+
+        Assert.Equal(WorkTask.MaxChecklistItems, WorkTask.Create(Area, "Ok", null, null, null, null, hundred).Value.Checklist.Count);
+        Assert.Equal(WorkTask.ChecklistFull, WorkTask.Create(Area, "Ok", null, null, null, null, [.. hundred, "Uno más"]).Error);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void An_initial_checklist_with_a_blank_item_is_rejected(string text)
+        => Assert.Equal(ChecklistItem.EmptyText, WorkTask.Create(Area, "Ok", null, null, null, null, ["comprar", text]).Error);
+
+    [Fact]
+    public void An_initial_checklist_with_a_too_long_item_is_rejected()
+        => Assert.Equal(ChecklistItem.TextTooLong, WorkTask.Create(Area, "Ok", null, null, null, null, [new string('x', 201)]).Error);
+
     [Fact]
     public void Reordering_rewrites_positions_from_zero()
     {

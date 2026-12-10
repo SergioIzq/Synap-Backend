@@ -340,6 +340,36 @@ public class AreasAndTasksApiTests
         Assert.Equal(2, (await ValueAsync(client, $"/api/tasks/{taskId}")).GetProperty("checklist").GetArrayLength());
     }
 
+    /// <summary>crear-tarea-con-checklist tarea 1.3: la checklist inicial se guarda con la tarea o no se guarda nada.</summary>
+    [Fact]
+    public async Task A_task_is_created_with_its_checklist_atomically()
+    {
+        var client = await SignedInAsync();
+        var area = await AreaAsync(client, "Viajes");
+
+        var created = await client.PostAsJsonAsync("/api/tasks", new { areaId = area, title = "Preparar viaje", checklist = new[] { "reservar hotel", "sacar billetes", "hacer maleta" } });
+        var taskId = await IdOfAsync(created);
+        var detail = await ValueAsync(client, $"/api/tasks/{taskId}");
+        var items = detail.GetProperty("checklist").EnumerateArray().ToList();
+        Assert.Equal(["reservar hotel", "sacar billetes", "hacer maleta"], items.Select(i => i.GetProperty("text").GetString()));
+        Assert.All(items, i => Assert.False(i.GetProperty("done").GetBoolean()));
+        var row = (await ValueAsync(client, $"/api/areas/{area}/tasks")).EnumerateArray().Single();
+        Assert.Equal(3, row.GetProperty("checklistTotal").GetInt32());
+
+        var tooMany = await client.PostAsJsonAsync("/api/tasks", new { areaId = area, title = "Demasiados", checklist = Enumerable.Range(0, 101).Select(i => $"Paso {i}") });
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        Assert.Contains("100 ítems", await tooMany.ErrorMessageAsync());
+
+        var blank = await client.PostAsJsonAsync("/api/tasks", new { areaId = area, title = "Con vacío", checklist = new[] { "comprar", " " } });
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+        Assert.Contains("vacío", await blank.ErrorMessageAsync());
+
+        Assert.Equal(["Preparar viaje"], (await ValueAsync(client, $"/api/areas/{area}/tasks")).EnumerateArray().Select(t => t.GetProperty("title").GetString()));
+        await using var connection = await _api.OpenConnectionAsync();
+        Assert.Equal(3, await connection.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM task_checklist_items i JOIN tasks t ON t.id = i.task_id WHERE t.area_id = @area", new { area }));
+    }
+
     // ---- Completar cancela recordatorios (tarea 1.7) ----
 
     [Fact]

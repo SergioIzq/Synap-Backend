@@ -19,7 +19,8 @@ public sealed record CreateTaskCommand(
     string? Description = null,
     string? Status = null,
     string? Priority = null,
-    DateOnly? DueDate = null) : ICommand<Guid>;
+    DateOnly? DueDate = null,
+    IReadOnlyList<string>? Checklist = null) : ICommand<Guid>;
 
 public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand, Guid>
 {
@@ -45,7 +46,7 @@ public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand
             return Result.Failure<Guid>(area.Error);
         }
 
-        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate);
+        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist);
         if (task.IsFailure)
         {
             return Result.Failure<Guid>(task.Error);

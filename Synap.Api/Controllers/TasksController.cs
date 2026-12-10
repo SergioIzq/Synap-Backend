@@ -26,7 +26,7 @@ public class TasksController : AbsController
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateTaskRequest request)
         => await SendAndHandleAsync(new CreateTaskCommand(
-            request.AreaId, request.Title, request.Description, request.Status, request.Priority, request.DueDate));
+            request.AreaId, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist));
 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
@@ -71,7 +71,8 @@ public class TasksController : AbsController
         string? Description = null,
         string? Status = null,
         string? Priority = null,
-        DateOnly? DueDate = null);
+        DateOnly? DueDate = null,
+        IReadOnlyList<string>? Checklist = null);
 
     public sealed record UpdateTaskRequest(
         string? Title,

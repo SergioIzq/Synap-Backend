@@ -72,9 +72,13 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// <paramref name="status"/> y <paramref name="priority"/> llegan con su nombre de la API; null
     /// es el valor por defecto («por hacer», «media»). Que el elemento sea del usuario y no esté
     /// archivado lo comprueba quien llama.
+    /// <paramref name="checklist"/> es la checklist inicial (crear-tarea-con-checklist D1): cada texto
+    /// pasa a ser un ítem sin marcar, en el orden recibido, con las mismas reglas que
+    /// <see cref="AddItem"/>. Si un ítem no es válido, no se crea la tarea.
     /// </summary>
     public static Result<WorkTask> Create(
-        AreaId areaId, string? title, string? description, string? status, string? priority, DateOnly? dueDate)
+        AreaId areaId, string? title, string? description, string? status, string? priority, DateOnly? dueDate,
+        IReadOnlyList<string>? checklist = null)
     {
         var fields = Validate(title, description, status, priority);
         if (fields.IsFailure)
@@ -82,10 +86,28 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
             return Result.Failure<WorkTask>(fields.Error);
         }
 
+        // El límite se comprueba antes de construir ningún ítem.
+        if (checklist is { Count: > MaxChecklistItems })
+        {
+            return Result.Failure<WorkTask>(ChecklistFull);
+        }
+
         var (cleanTitle, cleanDescription, parsedStatus, parsedPriority) = fields.Value;
-        return Result.Success(new WorkTask(
+        var task = new WorkTask(
             WorkTaskId.Create(Guid.NewGuid()).Value, areaId, cleanTitle, cleanDescription,
-            parsedStatus ?? WorkTaskStatus.Todo, parsedPriority ?? WorkTaskPriority.Medium, dueDate));
+            parsedStatus ?? WorkTaskStatus.Todo, parsedPriority ?? WorkTaskPriority.Medium, dueDate);
+
+        foreach (var text in checklist ?? [])
+        {
+            // Con la fecha de creación, para que una tarea recién creada no aparezca como editada.
+            var item = task.AddItem(text, task.FechaCreacion);
+            if (item.IsFailure)
+            {
+                return Result.Failure<WorkTask>(item.Error);
+            }
+        }
+
+        return Result.Success(task);
     }
 
     /// <summary>

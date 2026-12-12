@@ -83,8 +83,9 @@ public static class BriefingMessage
     /// The calendar block: the events section and, when the copy could not be brought up to date,
     /// a single notice line (specs/briefing "Un calendario ilegible no detiene el briefing").
     /// <see cref="BriefingCalendar.NotConnected"/> → silent. A day with no events and no notice → silent.
-    /// When the day has events of both scopes they are grouped into Trabajo and Personal
-    /// (specs/briefing "Eventos de trabajo y personales").
+    /// When the day's events come from more than one area (or from calendars with and without one)
+    /// they are grouped under each area's name in the user's order, and then under «Otros» those with
+    /// no area or an archived one (specs/briefing "Eventos de trabajo y personales", vista-hoy).
     /// </summary>
     private static void CalendarSection(StringBuilder text, BriefingCalendar calendar, string? timezone)
     {
@@ -94,13 +95,20 @@ public static class BriefingMessage
         }
 
         var items = section.Items;
-        if (items.Any(e => e.Event.Scope == CalendarScope.Work) && items.Any(e => e.Event.Scope == CalendarScope.Personal))
+        var groups = items
+            .GroupBy(e => e.Event.Area)
+            .OrderBy(g => g.Key is null ? 1 : 0)
+            .ThenBy(g => g.Key?.Position ?? 0)
+            .ThenBy(g => g.Key?.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        if (groups.Count > 1)
         {
             text.Append($"\n\n📅 <b>Hoy en tu calendario</b> ({section.Total})");
-            foreach (var (scope, heading) in new[] { (CalendarScope.Work, "Trabajo"), (CalendarScope.Personal, "Personal") })
+            foreach (var group in groups)
             {
-                text.Append($"\n<i>{heading}</i>");
-                foreach (var item in items.Where(e => e.Event.Scope == scope))
+                text.Append($"\n<i>{Escape(group.Key?.Name ?? "Otros")}</i>");
+                foreach (var item in group)
                 {
                     text.Append($"\n· {EventLine(item, timezone)}");
                 }

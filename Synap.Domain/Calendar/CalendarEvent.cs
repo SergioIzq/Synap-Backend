@@ -24,8 +24,8 @@ public sealed record CalendarEvent(
 {
     public bool IsAllDay => AllDayDate is not null;
 
-    /// <summary>Personal si no se sabe de qué calendario viene.</summary>
-    public CalendarScope Scope => Calendar?.Scope ?? CalendarScope.Personal;
+    /// <summary>El ámbito del calendario del que viene; null si no tiene, está archivado o no se sabe.</summary>
+    public CalendarArea? Area => Calendar?.Area;
 
     /// <summary>Un evento de todo el día del <paramref name="date"/> anotado, que dura <paramref name="days"/> días.</summary>
     public static CalendarEvent AllDay(
@@ -37,7 +37,16 @@ public sealed record CalendarEvent(
 }
 
 /// <summary>El calendario de un evento: lo que la vista y el briefing necesitan para pintarlo y agruparlo.</summary>
-public sealed record CalendarEventSource(Guid CalendarId, string Name, string Color, CalendarScope Scope);
+public sealed record CalendarEventSource(Guid CalendarId, string Name, string Color, CalendarArea? Area = null);
+
+/// <summary>
+/// El ámbito no archivado de un calendario (vista-hoy design.md D5). <see cref="Position"/> es su
+/// orden entre los ámbitos del usuario, con el que el briefing ordena los grupos.
+/// </summary>
+public sealed record CalendarArea(Guid Id, string Name, int Position);
+
+/// <summary>Un ámbito raíz no archivado y cuántos calendarios activos tiene ligados.</summary>
+public sealed record CalendarAreaLinks(CalendarArea Area, int ActiveCalendars);
 
 /// <summary>De dónde viene la conexión. Solo lo conocen la conexión y el despachador de lectura.</summary>
 public enum CalendarProvider

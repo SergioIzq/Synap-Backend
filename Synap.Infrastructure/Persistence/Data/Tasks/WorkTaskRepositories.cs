@@ -108,6 +108,76 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
             cancellationToken);
     }
 
+    public async Task<IReadOnlyList<TodayTask>> ListForTodayAsync(
+        Guid userId, DateOnly today, Guid? rootAreaId, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        // La misma pasada por el árbol que el resto de lecturas, llevando además el ámbito raíz de
+        // cada elemento para el filtro y para mostrarlo (vista-hoy design.md D2).
+        var sql = """
+            WITH RECURSIVE eff AS (
+                SELECT a.id, a.color, (a.archived_at IS NOT NULL) AS archived, a.id AS root_id, a.name AS root_name
+                FROM areas a
+                WHERE a.user_id = @UserId AND a.parent_id IS NULL
+                UNION ALL
+                SELECT a.id, COALESCE(a.color, eff.color), eff.archived OR a.archived_at IS NOT NULL, eff.root_id, eff.root_name
+                FROM areas a JOIN eff ON a.parent_id = eff.id
+            )
+            SELECT CASE
+                       WHEN t.due_date < @Today::date THEN 0
+                       WHEN t.due_date = @Today::date THEN 1
+                       ELSE 2
+                   END AS Bucket,
+                   t.id AS Id, t.title AS Title, t.status AS Status, t.priority AS Priority,
+                   t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
+                   (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
+                   (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
+                   t.created_at AS CreatedAt,
+                   eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
+            FROM tasks t
+            JOIN areas a ON a.id = t.area_id
+            JOIN eff ON eff.id = t.area_id
+            WHERE NOT eff.archived
+              AND (@RootAreaId::uuid IS NULL OR eff.root_id = @RootAreaId::uuid)
+              AND (
+                    (t.due_date < @Today::date AND t.status <> @Done)
+                 OR t.due_date = @Today::date
+                 OR (t.status = @InProgress AND (t.due_date IS NULL OR t.due_date > @Today::date))
+              )
+            ORDER BY Bucket, t.due_date NULLS LAST, t.priority DESC, t.created_at, t.id
+            """;
+
+        var rows = await connection.QueryAsync<TodayRow>(new CommandDefinition(
+            sql,
+            new
+            {
+                UserId = userId,
+                Today = today.ToDateTime(TimeOnly.MinValue),
+                RootAreaId = rootAreaId,
+                Done = (short)WorkTaskStatus.Done,
+                InProgress = (short)WorkTaskStatus.InProgress,
+            },
+            cancellationToken: cancellationToken));
+
+        return rows.Select(r => new TodayTask(
+            (TodayTaskBucket)r.Bucket,
+            new TaskSummary(
+                r.Id,
+                r.Title,
+                WorkTaskWire.ToWire((WorkTaskStatus)r.Status),
+                WorkTaskWire.ToWire((WorkTaskPriority)r.Priority),
+                r.DueDate is { } due ? DateOnly.FromDateTime(due) : null,
+                r.AreaId,
+                r.AreaName,
+                r.AreaColor,
+                r.ChecklistDone,
+                r.ChecklistTotal,
+                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc)),
+            r.RootAreaId,
+            r.RootAreaName)).ToList();
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default)
     {
         if (taskIds.Count == 0)
@@ -143,4 +213,8 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
     private sealed record SummaryRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
         int ChecklistDone, int ChecklistTotal, DateTime CreatedAt);
+
+    private sealed record TodayRow(
+        int Bucket, Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName,
+        string? AreaColor, int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, Guid RootAreaId, string RootAreaName);
 }

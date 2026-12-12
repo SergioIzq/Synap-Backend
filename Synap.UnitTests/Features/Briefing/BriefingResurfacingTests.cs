@@ -178,7 +178,10 @@ public class BriefingResurfacingTests
     private sealed class NullCalendarReader : ICalendarReader
     {
         public Task<CalendarReadResult> ListEventsAsync(Guid userId, DateTime fromUtc, DateTime toUtcExclusive,
-            int limit, CalendarScope? scope = null, CancellationToken ct = default)
+            int limit, Guid? areaId = null, CancellationToken ct = default)
             => Task.FromResult<CalendarReadResult>(new CalendarReadResult.NotConnected());
+
+        public Task<IReadOnlyList<CalendarAreaLinks>> ListAreasAsync(Guid userId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<CalendarAreaLinks>>([]);
     }
 }

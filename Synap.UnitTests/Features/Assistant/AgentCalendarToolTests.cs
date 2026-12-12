@@ -79,14 +79,12 @@ public class AgentCalendarToolTests
     // ---- 1.13: la herramienta ----
 
     [Fact]
-    public void The_tool_takes_a_range_in_words_an_optional_query_and_an_optional_scope()
+    public void The_tool_takes_a_range_in_words_an_optional_query_and_an_optional_area()
     {
         var tool = Assert.Single(AgentTools.All, t => t.Name == AgentTools.GetCalendarEvents);
 
-        Assert.Equal(["range", "query", "scope"], tool.Parameters.GetProperty("properties").EnumerateObject().Select(p => p.Name));
-        Assert.Equal(
-            ["personal", "work"],
-            tool.Parameters.GetProperty("properties").GetProperty("scope").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(["range", "query", "area"], tool.Parameters.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal("string", tool.Parameters.GetProperty("properties").GetProperty("area").GetProperty("type").GetString());
         Assert.Equal(["range"], tool.Parameters.GetProperty("required").EnumerateArray().Select(v => v.GetString()));
         Assert.DoesNotContain(AgentTools.All, t => t.Name != AgentTools.GetCalendarEvents && t.Name.Contains("event"));
     }
@@ -150,39 +148,69 @@ public class AgentCalendarToolTests
         Assert.DoesNotContain(outcome.Answer!.Actions, a => a.Type == AssistantActionType.CalendarRead);
     }
 
-    /// <summary>specs/ai-assistant "Qué tengo de trabajo mañana": solo los calendarios de Trabajo.</summary>
+    /// <summary>specs/ai-assistant "Reuniones de trabajo": solo los calendarios ligados a «Trabajo».</summary>
     [Fact]
-    public async Task What_do_i_have_for_work_tomorrow_reads_only_work_calendars()
+    public async Task Naming_an_area_reads_only_its_calendars()
     {
-        var work = new CalendarEventSource(Guid.NewGuid(), "Oficina", "#3b82f6", CalendarScope.Work);
-        var personal = new CalendarEventSource(Guid.NewGuid(), "Casa", "#10b981", CalendarScope.Personal);
+        var trabajo = new CalendarArea(Guid.NewGuid(), "Trabajo", 0);
+        _calendar.Areas.Add(new CalendarAreaLinks(trabajo, 1));
+        var work = new CalendarEventSource(Guid.NewGuid(), "Oficina", "#3b82f6", trabajo);
+        var other = new CalendarEventSource(Guid.NewGuid(), "Casa", "#10b981");
         _calendar.Returns(
             LocalEvent("Daily", 1, 9) with { Calendar = work },
-            LocalEvent("Gimnasio", 1, 19) with { Calendar = personal });
-        Script(Calls(Read(new { range = "mañana", scope = "work" })), Text("Mañana tienes la daily a las 09:00."));
+            LocalEvent("Gimnasio", 1, 19) with { Calendar = other });
+        Script(Calls(Read(new { range = "mañana", area = "trabajo" })), Text("Mañana tienes la daily a las 09:00."));
 
-        await AskAsync("¿qué tengo de trabajo mañana?");
+        await AskAsync("¿qué reuniones de trabajo tengo mañana?");
 
-        Assert.Equal([CalendarScope.Work], _calendar.Scopes);
+        Assert.Equal([trabajo.Id], _calendar.AreaIds);
         var result = ToolResult(1);
-        Assert.Equal("work", (string?)result["scope"]);
+        Assert.Equal("Trabajo", (string?)result["area"]);
         var only = Assert.Single(result["events"]!.AsArray());
         Assert.Equal("Daily", (string?)only!["title"]);
-        Assert.Equal("work", (string?)only["scope"]);
+        Assert.Equal("Trabajo", (string?)only["area"]);
         Assert.Equal("Oficina", (string?)only["calendar"]);
     }
 
-    /// <summary>Sin ámbito se leen los dos.</summary>
+    /// <summary>specs/ai-assistant "Ámbito sin calendarios": lo dice en vez de leer todos.</summary>
     [Fact]
-    public async Task Without_a_scope_both_are_read()
+    public async Task An_area_without_calendars_is_reported_instead_of_reading_all()
+    {
+        _calendar.Areas.Add(new CalendarAreaLinks(new CalendarArea(Guid.NewGuid(), "Universidad", 0), 0));
+        _calendar.Returns(LocalEvent("Daily", 1, 9));
+        Script(Calls(Read(new { range = "mañana", area = "Universidad" })), Text("La universidad no tiene calendarios."));
+
+        var outcome = await AskAsync("¿qué tengo de la universidad mañana?");
+
+        var result = ToolResult(1);
+        Assert.Equal("area_without_calendars", (string?)result["status"]);
+        Assert.Null(result["events"]);
+        Assert.DoesNotContain(outcome.Answer!.Actions, a => a.Type == AssistantActionType.CalendarRead);
+    }
+
+    /// <summary>Un ámbito que no existe tampoco lee todos los calendarios.</summary>
+    [Fact]
+    public async Task An_unknown_area_is_reported()
+    {
+        _calendar.Returns(LocalEvent("Daily", 1, 9));
+        Script(Calls(Read(new { range = "mañana", area = "Gimnasio" })), Text("No tienes ese ámbito."));
+
+        await AskAsync("¿qué tengo del gimnasio mañana?");
+
+        Assert.Equal("unknown_area", (string?)ToolResult(1)["status"]);
+    }
+
+    /// <summary>Sin ámbito se leen todos.</summary>
+    [Fact]
+    public async Task Without_an_area_all_are_read()
     {
         _calendar.Returns(LocalEvent("Daily", 1, 9));
         Script(Calls(Read(new { range = "mañana" })), Text("Mañana tienes la daily."));
 
         await AskAsync();
 
-        Assert.Equal([null], _calendar.Scopes);
-        Assert.Equal("both", (string?)ToolResult(1)["scope"]);
+        Assert.Equal([null], _calendar.AreaIds);
+        Assert.Equal("all", (string?)ToolResult(1)["area"]);
         Assert.Null(ToolResult(1)["copy"]);
     }
 
@@ -247,7 +275,8 @@ public class AgentCalendarToolTests
         Assert.Contains("only read", AgentPrompt.Instructions);
         Assert.Contains("no_calendar", AgentPrompt.Instructions);
         Assert.Contains("stale", AgentPrompt.Instructions);
-        Assert.Contains("scope \"work\"", AgentPrompt.Instructions);
+        Assert.Contains("as area to get_calendar_events", AgentPrompt.Instructions);
+        Assert.Contains("area_without_calendars", AgentPrompt.Instructions);
     }
 
     [Fact]

@@ -30,8 +30,12 @@ public class BriefingMessageTests
                     new DateTime(2026, 9, 30, endHourUtc, 30, 0, DateTimeKind.Utc)),
             related);
 
-    private static BriefingEvent In(CalendarScope scope, BriefingEvent entry)
-        => entry with { Event = entry.Event with { Calendar = new CalendarEventSource(Guid.NewGuid(), scope.ToString(), "#3b82f6", scope) } };
+    private static readonly CalendarArea Trabajo = new(Guid.NewGuid(), "Trabajo", 0);
+    private static readonly CalendarArea Universidad = new(Guid.NewGuid(), "Universidad", 1);
+
+    /// <summary>El evento, en un calendario ligado a <paramref name="area"/> (null: sin ámbito).</summary>
+    private static BriefingEvent In(CalendarArea? area, BriefingEvent entry)
+        => entry with { Event = entry.Event with { Calendar = new CalendarEventSource(Guid.NewGuid(), area?.Name ?? "Otro", "#3b82f6", area) } };
 
     private static BriefingContent With(
         IReadOnlyList<BriefingEvent>? events = null,
@@ -174,37 +178,55 @@ public class BriefingMessageTests
         Assert.DoesNotContain("<b>Hoy en tu calendario</b>", text);
     }
 
-    /// <summary>specs/briefing "Eventos de trabajo y personales".</summary>
+    /// <summary>specs/briefing "Eventos de trabajo y personales": por ámbito, y los sin ámbito en «Otros».</summary>
     [Fact]
-    public void Events_of_both_scopes_are_grouped_into_work_and_personal()
+    public void Events_of_an_area_and_without_one_are_grouped_with_others_last()
     {
         var text = BriefingMessage.Text(
             With(events:
             [
-                In(CalendarScope.Work, Event("Daily", startHourUtc: 7, endHourUtc: 8)),
-                In(CalendarScope.Personal, Event("Cena", startHourUtc: 18, endHourUtc: 19)),
-                In(CalendarScope.Work, Event("Revisión", startHourUtc: 9, endHourUtc: 10)),
+                In(Trabajo, Event("Daily", startHourUtc: 7, endHourUtc: 8)),
+                In(null, Event("Cena", startHourUtc: 18, endHourUtc: 19)),
+                In(Trabajo, Event("Revisión", startHourUtc: 9, endHourUtc: 10)),
             ]),
             Madrid)!;
 
         var work = text.IndexOf("<i>Trabajo</i>", StringComparison.Ordinal);
-        var personal = text.IndexOf("<i>Personal</i>", StringComparison.Ordinal);
+        var others = text.IndexOf("<i>Otros</i>", StringComparison.Ordinal);
         Assert.Contains("📅 <b>Hoy en tu calendario</b> (3)", text);
-        Assert.True(work >= 0 && personal > work);
-        Assert.InRange(text.IndexOf("Daily", StringComparison.Ordinal), work, personal);
-        Assert.InRange(text.IndexOf("Revisión", StringComparison.Ordinal), work, personal);
-        Assert.True(text.IndexOf("Cena", StringComparison.Ordinal) > personal);
+        Assert.True(work >= 0 && others > work);
+        Assert.InRange(text.IndexOf("Daily", StringComparison.Ordinal), work, others);
+        Assert.InRange(text.IndexOf("Revisión", StringComparison.Ordinal), work, others);
+        Assert.True(text.IndexOf("Cena", StringComparison.Ordinal) > others);
     }
 
-    /// <summary>Events of one scope only are not grouped.</summary>
+    /// <summary>Varios ámbitos van en el orden del árbol del usuario, no en el de los eventos.</summary>
     [Fact]
-    public void Events_of_one_scope_are_not_grouped()
+    public void Area_groups_follow_the_users_area_order()
     {
         var text = BriefingMessage.Text(
-            With(events: [In(CalendarScope.Work, Event("Daily")), In(CalendarScope.Work, Event("Revisión"))]), Madrid)!;
+            With(events:
+            [
+                In(Universidad, Event("Clase", startHourUtc: 7, endHourUtc: 8)),
+                In(Trabajo, Event("Daily", startHourUtc: 9, endHourUtc: 10)),
+            ]),
+            Madrid)!;
 
-        Assert.DoesNotContain("<i>Trabajo</i>", text);
-        Assert.DoesNotContain("<i>Personal</i>", text);
+        var work = text.IndexOf("<i>Trabajo</i>", StringComparison.Ordinal);
+        var university = text.IndexOf("<i>Universidad</i>", StringComparison.Ordinal);
+        Assert.True(work >= 0 && university > work);
+        Assert.DoesNotContain("<i>Otros</i>", text);
+    }
+
+    /// <summary>specs/briefing "Un solo ámbito": sin agrupar.</summary>
+    [Fact]
+    public void Events_of_one_area_are_not_grouped()
+    {
+        var text = BriefingMessage.Text(
+            With(events: [In(Universidad, Event("Clase")), In(Universidad, Event("Tutoría"))]), Madrid)!;
+
+        Assert.DoesNotContain("<i>Universidad</i>", text);
+        Assert.DoesNotContain("<i>Otros</i>", text);
     }
 
     [Fact]

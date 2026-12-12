@@ -182,8 +182,8 @@ public class BriefingContentServiceTests
         Assert.Equal([Me], _sync.Synced);
         var events = Assert.IsType<BriefingCalendar.Events>(content.Calendar);
         Assert.Null(events.Notice);
-        // All the active calendars, not one scope.
-        Assert.Equal([null], _calendar.Scopes);
+        // All the active calendars, not one area.
+        Assert.Equal([null], _calendar.AreaIds);
     }
 
     /// <summary>

@@ -26,6 +26,14 @@ public interface IWorkTaskReadRepository
     /// </summary>
     Task<IReadOnlyList<TaskSummary>> ListByDueRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Las tareas de la vista «Hoy» para el día local <paramref name="today"/> (vista-hoy design.md D2):
+    /// vencidas no hechas, las que vencen hoy en cualquier estado y las «en curso» sin fecha o con
+    /// fecha posterior. Nunca las de elementos archivados o con un ancestro archivado. Con
+    /// <paramref name="rootAreaId"/>, solo las de ese ámbito raíz.
+    /// </summary>
+    Task<IReadOnlyList<TodayTask>> ListForTodayAsync(Guid userId, DateOnly today, Guid? rootAreaId, CancellationToken cancellationToken = default);
+
     /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
     Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default);
 }
@@ -46,6 +54,17 @@ public sealed record TaskSummary(
     int ChecklistDone,
     int ChecklistTotal,
     DateTime CreatedAt);
+
+/// <summary>En qué sección de «Hoy» cae una tarea.</summary>
+public enum TodayTaskBucket
+{
+    Overdue,
+    DueToday,
+    InProgress,
+}
+
+/// <summary>Una tarea de «Hoy», con el ámbito raíz al que pertenece su elemento.</summary>
+public sealed record TodayTask(TodayTaskBucket Bucket, TaskSummary Task, Guid RootAreaId, string RootAreaName);
 
 public sealed record ChecklistItemView(Guid Id, string Text, bool Done, int Position)
 {

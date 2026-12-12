@@ -12,6 +12,10 @@ namespace Synap.Domain;
 /// el ámbito, el color propio y si está activo son preferencias del usuario que solo viven en
 /// Synap y se conservan mientras el calendario exista en el servidor.
 ///
+/// El ámbito es un elemento raíz del árbol de ámbitos del usuario (vista-hoy design.md D5), o
+/// ninguno. Que sea raíz, propio y no archivado lo comprueba quien llama a <see cref="SetArea"/>;
+/// un ámbito archivado conserva el vínculo, pero quien lee lo trata como sin ámbito.
+///
 /// <see cref="LastSyncError"/> es una categoría (<see cref="CalendarSyncErrors"/>), nunca el
 /// contenido de una respuesta.
 /// </summary>
@@ -23,7 +27,8 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
 
     public static readonly Error NotFound = Error.NotFound("Calendario no encontrado.");
     public static readonly Error InvalidColor = Error.Validation("El color tiene que tener la forma #RRGGBB.");
-    public static readonly Error InvalidScope = Error.Validation("El ámbito tiene que ser «personal» o «work».");
+    public static readonly Error InvalidArea = Error.Validation(
+        "El ámbito tiene que ser uno de tus ámbitos principales y no puede estar archivado.");
 
     private Calendar() : base(CalendarId.Create(Guid.NewGuid()).Value)
     {
@@ -35,7 +40,6 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
         Href = href;
         DisplayName = displayName;
         ServerColor = serverColor;
-        Scope = CalendarScope.Personal;
         Enabled = true;
     }
 
@@ -52,7 +56,9 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
     /// <summary>El color que eligió el usuario; null es usar el del servidor o el de la paleta.</summary>
     public string? Color { get; private set; }
 
-    public CalendarScope Scope { get; private set; }
+    /// <summary>El ámbito al que está ligado; null es sin ámbito.</summary>
+    public AreaId? AreaId { get; private set; }
+
     public bool Enabled { get; private set; }
 
     public string? SyncToken { get; private set; }
@@ -63,7 +69,7 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
     /// <summary>El color con el que se muestra: el propio, el del servidor o uno de la paleta.</summary>
     public string EffectiveColor => Color ?? ServerColor ?? CalendarPalette.For(Href);
 
-    /// <summary>Un calendario nuevo empieza activo y Personal (specs/calendar-integration).</summary>
+    /// <summary>Un calendario nuevo empieza activo y sin ámbito (specs/calendar-integration).</summary>
     public static Calendar Create(UserId userId, string href, string? displayName, string? serverColor)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(href);
@@ -79,7 +85,8 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
         ServerColor = NormalizeColor(serverColor);
     }
 
-    public void ChangeScope(CalendarScope scope) => Scope = scope;
+    /// <summary>Null deja el calendario sin ámbito.</summary>
+    public void SetArea(AreaId? areaId) => AreaId = areaId;
 
     /// <summary>Null o vacío vuelve al color del servidor.</summary>
     public Result ChangeColor(string? color)
@@ -161,26 +168,6 @@ public sealed partial class Calendar : AbsEntity<CalendarId>
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")]
     private static partial Regex ServerHexColor();
-}
-
-/// <summary>A qué parte de la vida pertenece un calendario (specs/calendar-integration).</summary>
-public enum CalendarScope
-{
-    Personal,
-    Work,
-}
-
-/// <summary>El ámbito tal como lo escriben la API, el asistente y la base de datos.</summary>
-public static class CalendarScopes
-{
-    public static string ToText(CalendarScope scope) => scope == CalendarScope.Work ? "work" : "personal";
-
-    public static CalendarScope? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
-    {
-        "personal" => CalendarScope.Personal,
-        "work" => CalendarScope.Work,
-        _ => null,
-    };
 }
 
 /// <summary>Los colores para un calendario que no trae ninguno: siempre el mismo para la misma URL.</summary>

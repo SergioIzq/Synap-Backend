@@ -179,6 +179,69 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
             r.RootAreaName)).ToList();
     }
 
+    public async Task<IReadOnlyList<TaskSearchHit>> SearchAsync(
+        Guid userId, string text, int limit, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        // synap_search_text (migración AddTaskTitleSearch) es unaccent(lower(...)) inmutable: la
+        // misma expresión que el índice trigram del título, para que la consulta lo use.
+        var sql = """
+            WITH RECURSIVE eff AS (
+                SELECT a.id, a.color, (a.archived_at IS NOT NULL) AS archived, a.id AS root_id, a.name AS root_name
+                FROM areas a
+                WHERE a.user_id = @UserId AND a.parent_id IS NULL
+                UNION ALL
+                SELECT a.id, COALESCE(a.color, eff.color), eff.archived OR a.archived_at IS NOT NULL, eff.root_id, eff.root_name
+                FROM areas a JOIN eff ON a.parent_id = eff.id
+            ),
+            q AS (SELECT '%' || public.synap_search_text(@Text) || '%' AS pattern)
+            SELECT t.id AS Id, t.title AS Title, t.status AS Status, t.priority AS Priority,
+                   t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
+                   (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
+                   (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
+                   t.created_at AS CreatedAt, t.recurrence AS Recurrence,
+                   eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
+            FROM tasks t
+            JOIN areas a ON a.id = t.area_id
+            JOIN eff ON eff.id = t.area_id
+            CROSS JOIN q
+            WHERE NOT eff.archived
+              AND (public.synap_search_text(t.title) LIKE q.pattern
+                   OR public.synap_search_text(COALESCE(t.description, '')) LIKE q.pattern)
+            ORDER BY (t.status = @Done),
+                     (public.synap_search_text(t.title) LIKE q.pattern) DESC,
+                     t.updated_at DESC, t.id
+            LIMIT @Limit
+            """;
+
+        var rows = await connection.QueryAsync<SearchRow>(new CommandDefinition(
+            sql,
+            new { UserId = userId, Text = EscapeLike(text), Limit = limit, Done = (short)WorkTaskStatus.Done },
+            cancellationToken: cancellationToken));
+
+        return rows.Select(r => new TaskSearchHit(
+            new TaskSummary(
+                r.Id,
+                r.Title,
+                WorkTaskWire.ToWire((WorkTaskStatus)r.Status),
+                WorkTaskWire.ToWire((WorkTaskPriority)r.Priority),
+                r.DueDate is { } due ? DateOnly.FromDateTime(due) : null,
+                r.AreaId,
+                r.AreaName,
+                r.AreaColor,
+                r.ChecklistDone,
+                r.ChecklistTotal,
+                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+                r.Recurrence),
+            r.RootAreaId,
+            r.RootAreaName)).ToList();
+    }
+
+    /// <summary>«%», «_» y la barra son comodines de LIKE: se buscan como texto.</summary>
+    internal static string EscapeLike(string text)
+        => text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
     public async Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default)
     {
         if (taskIds.Count == 0)
@@ -215,6 +278,10 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
     private sealed record SummaryRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
         int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence);
+
+    private sealed record SearchRow(
+        Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, Guid RootAreaId, string RootAreaName);
 
     private sealed record TodayRow(
         int Bucket, Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName,

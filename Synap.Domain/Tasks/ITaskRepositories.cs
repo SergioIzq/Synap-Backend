@@ -35,6 +35,13 @@ public interface IWorkTaskReadRepository
     Task<IReadOnlyList<TodayTask>> ListForTodayAsync(Guid userId, DateOnly today, Guid? rootAreaId, CancellationToken cancellationToken = default);
 
     /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
+    /// <summary>
+    /// Las tareas del usuario cuyo título o descripción contienen <paramref name="text"/>, sin
+    /// distinguir mayúsculas ni acentos (busqueda-global D2). Primero las no hechas y, dentro, las
+    /// que coinciden en el título; sin las de elementos archivados o con un ancestro archivado.
+    /// </summary>
+    Task<IReadOnlyList<TaskSearchHit>> SearchAsync(Guid userId, string text, int limit, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default);
 }
 
@@ -63,6 +70,9 @@ public enum TodayTaskBucket
     DueToday,
     InProgress,
 }
+
+/// <summary>Un resultado de la búsqueda de tareas, con el ámbito raíz al que pertenece su elemento.</summary>
+public sealed record TaskSearchHit(TaskSummary Task, Guid RootAreaId, string RootAreaName);
 
 /// <summary>Una tarea de «Hoy», con el ámbito raíz al que pertenece su elemento.</summary>
 public sealed record TodayTask(TodayTaskBucket Bucket, TaskSummary Task, Guid RootAreaId, string RootAreaName);

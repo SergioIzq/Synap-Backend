@@ -16,6 +16,7 @@ public static class DependencyInjection
 
         services.AddScoped<AssistantAgent>();
         services.AddScoped<Features.Briefing.BriefingContentService>();
+        services.AddScoped<Features.Briefing.IDormantNotePicker, Features.Briefing.DormantNotePicker>();
 
         return services;
     }

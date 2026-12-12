@@ -8,13 +8,16 @@ namespace Synap.Application.Features.Calendar.Queries;
 
 // ---- Respuestas ----
 
-/// <summary>Resumen de un calendario copiado (design.md Decisión 6): preferencias y estado de sincronización.</summary>
+/// <summary>
+/// Resumen de un calendario copiado (design.md Decisión 6): preferencias y estado de sincronización.
+/// <see cref="AreaId"/> es null cuando no tiene ámbito o el suyo está archivado (vista-hoy D5).
+/// </summary>
 public sealed record CalendarSummary(
     Guid Id,
     string Name,
     string EffectiveColor,
     string? Color,
-    string Scope,
+    Guid? AreaId,
     bool Enabled,
     DateTime? LastSyncedAt,
     string? LastSyncError);
@@ -32,7 +35,8 @@ public sealed record CalendarEventDto(
     string? Location,
     string? Description,
     string? CalendarId,
-    string Scope,
+    Guid? AreaId,
+    string? AreaName,
     string Color);
 
 public sealed record CalendarEventsResponse(
@@ -48,11 +52,13 @@ public sealed record GetCalendarsQuery : IQuery<CalendarListResponse>;
 public sealed class GetCalendarsQueryHandler : IQueryHandler<GetCalendarsQuery, CalendarListResponse>
 {
     private readonly ICalendarStore _store;
+    private readonly IAreaReadRepository _areas;
     private readonly IUserContext _userContext;
 
-    public GetCalendarsQueryHandler(ICalendarStore store, IUserContext userContext)
+    public GetCalendarsQueryHandler(ICalendarStore store, IAreaReadRepository areas, IUserContext userContext)
     {
         _store = store;
+        _areas = areas;
         _userContext = userContext;
     }
 
@@ -62,12 +68,15 @@ public sealed class GetCalendarsQueryHandler : IQueryHandler<GetCalendarsQuery, 
         var userId = _userContext.RequireUserId();
         var calendars = await _store.ListAsync(userId, cancellationToken);
 
+        // El árbol solo trae elementos no archivados: un ámbito archivado cuenta como sin ámbito.
+        var activeAreas = (await _areas.TreeAsync(userId, cancellationToken)).Select(a => a.Id).ToHashSet();
+
         var items = calendars.Select(c => new CalendarSummary(
             c.Id.Value,
             c.DisplayName,
             c.EffectiveColor,
             c.Color,
-            CalendarScopes.ToText(c.Scope),
+            c.AreaId is { } areaId && activeAreas.Contains(areaId.Value) ? areaId.Value : null,
             c.Enabled,
             c.LastSyncedAt,
             c.LastSyncError))
@@ -79,7 +88,7 @@ public sealed class GetCalendarsQueryHandler : IQueryHandler<GetCalendarsQuery, 
 
 // ---- GET /api/calendar/events ----
 
-public sealed record GetCalendarEventsQuery(DateTime FromUtc, DateTime ToUtc, string? Scope)
+public sealed record GetCalendarEventsQuery(DateTime FromUtc, DateTime ToUtc, Guid? AreaId)
     : IQuery<CalendarEventsResponse>
 {
     public const int MaxDays = 62;
@@ -118,14 +127,8 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
             return Result.Failure<CalendarEventsResponse>(IntervalTooLong);
         }
 
-        var scope = CalendarScopes.Parse(request.Scope);
-        if (request.Scope is not null && scope is null)
-        {
-            return Result.Failure<CalendarEventsResponse>(Domain.Calendar.InvalidScope);
-        }
-
         var read = await _reader.ListEventsAsync(
-            userId, request.FromUtc, request.ToUtc, GetCalendarEventsQuery.MaxEvents, scope, cancellationToken);
+            userId, request.FromUtc, request.ToUtc, GetCalendarEventsQuery.MaxEvents, request.AreaId, cancellationToken);
 
         return read switch
         {
@@ -151,6 +154,7 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
         e.Location,
         e.Description,
         e.Calendar?.CalendarId.ToString(),
-        CalendarScopes.ToText(e.Scope),
+        e.Area?.Id,
+        e.Area?.Name,
         e.Calendar?.Color ?? "#3b82f6");
 }

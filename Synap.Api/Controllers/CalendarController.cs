@@ -30,25 +30,25 @@ public class CalendarController : AbsController
 
     /// <summary>
     /// Cambia ámbito, color y/o si está activo de un calendario. Un id ajeno devuelve 404.
-    /// Para resetear el color al del servidor envía <c>color: ""</c>.
+    /// Para resetear el color al del servidor envía <c>color: ""</c>; para quitar el ámbito, <c>areaId: ""</c>.
     /// </summary>
     [HttpPatch("calendars/{id:guid}")]
     public async Task<IActionResult> PatchCalendar(Guid id, [FromBody] PatchCalendarRequest request)
-        => await SendAndHandleAsync(new PatchCalendarCommand(id, request.Scope, request.Color, request.Enabled));
+        => await SendAndHandleAsync(new PatchCalendarCommand(id, request.AreaId, request.Color, request.Enabled));
 
     /// <summary>
     /// Los eventos de la copia en el intervalo indicado (máx. 62 días, UTC).
-    /// <c>scope</c> = "personal" | "work"; si se omite, devuelve todos los activos.
+    /// <c>areaId</c> limita a los calendarios ligados a ese ámbito; si se omite, devuelve todos los activos.
     /// </summary>
     [HttpGet("events")]
     public async Task<IActionResult> GetEvents(
         [FromQuery] DateTime from,
         [FromQuery] DateTime to,
-        [FromQuery] string? scope = null)
+        [FromQuery] Guid? areaId = null)
         => await SendAndHandleAsync(new GetCalendarEventsQuery(
             DateTime.SpecifyKind(from, DateTimeKind.Utc),
             DateTime.SpecifyKind(to, DateTimeKind.Utc),
-            scope));
+            areaId));
 
     /// <summary>
     /// Pide una sincronización inmediata. Devuelve 429 con mensaje si se pide antes de 1 minuto
@@ -72,5 +72,5 @@ public class CalendarController : AbsController
         return await SendAndHandleAsync(new EnqueueCalendarSyncCommand());
     }
 
-    public sealed record PatchCalendarRequest(string? Scope, string? Color, bool? Enabled);
+    public sealed record PatchCalendarRequest(string? AreaId, string? Color, bool? Enabled);
 }

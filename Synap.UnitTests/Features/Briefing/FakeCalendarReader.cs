@@ -13,7 +13,11 @@ internal sealed class FakeCalendarReader : ICalendarReader
 
     public List<(Guid UserId, DateTime FromUtc, DateTime ToUtc)> Reads { get; } = [];
 
-    public List<CalendarScope?> Scopes { get; } = [];
+    /// <summary>El ámbito pedido en cada lectura; null es «todos».</summary>
+    public List<Guid?> AreaIds { get; } = [];
+
+    /// <summary>Los ámbitos que devuelve <see cref="ListAreasAsync"/>.</summary>
+    public List<CalendarAreaLinks> Areas { get; } = [];
 
     /// <summary>Los eventos del intervalo, en el orden en que la copia los diera, con la copia al día.</summary>
     public void Returns(params CalendarEvent[] events) =>
@@ -24,18 +28,21 @@ internal sealed class FakeCalendarReader : ICalendarReader
         Result = new CalendarReadResult.Ok(events, new CalendarCopyState(lastSyncedAt, needsReconnect, SyncFailing: !needsReconnect));
 
     public Task<CalendarReadResult> ListEventsAsync(
-        Guid userId, DateTime fromUtc, DateTime toUtc, int maxEvents, CalendarScope? scope = null,
+        Guid userId, DateTime fromUtc, DateTime toUtc, int maxEvents, Guid? areaId = null,
         CancellationToken cancellationToken = default)
     {
         Reads.Add((userId, fromUtc, toUtc));
-        Scopes.Add(scope);
-        if (Result is CalendarReadResult.Ok ok && scope is { } wanted)
+        AreaIds.Add(areaId);
+        if (Result is CalendarReadResult.Ok ok && areaId is { } wanted)
         {
-            return Task.FromResult<CalendarReadResult>(ok with { Events = [.. ok.Events.Where(e => e.Scope == wanted)] });
+            return Task.FromResult<CalendarReadResult>(ok with { Events = [.. ok.Events.Where(e => e.Area?.Id == wanted)] });
         }
 
         return Task.FromResult(Result);
     }
+
+    public Task<IReadOnlyList<CalendarAreaLinks>> ListAreasAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CalendarAreaLinks>>(Areas);
 }
 
 /// <summary>Hace de sincronización previa al briefing: responde lo que el test diga, o se cuelga.</summary>

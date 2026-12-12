@@ -100,7 +100,7 @@ public class CalendarApiTests
 
         var cal = calendars[0];
         Assert.Equal("Personal", cal.GetProperty("name").GetString());
-        Assert.Equal("personal", cal.GetProperty("scope").GetString());
+        Assert.Equal(JsonValueKind.Null, cal.GetProperty("areaId").ValueKind);
         Assert.True(cal.GetProperty("enabled").GetBoolean());
     }
 
@@ -116,7 +116,7 @@ public class CalendarApiTests
 
         var response = await clientA.PatchAsJsonAsync(
             $"/api/calendar/calendars/{calendarIdOfB}",
-            new { scope = "work" });
+            new { enabled = false });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -139,22 +139,117 @@ public class CalendarApiTests
     }
 
     [Fact]
-    public async Task Patching_scope_changes_it_and_patch_response_has_no_credentials()
+    public async Task Patching_the_area_changes_it_and_patch_response_has_no_credentials()
     {
         var (client, userId) = await SignedInAsync();
         await CalendarApiSupport.ConnectCalDavAsync(
             _api, userId, "sergio@example.com", Home, "secret-password");
+        var areaId = await AreaAsync(client, "Trabajo");
         var calendarId = await SeedCalendarAsync(userId);
 
         var patchResponse = await client.PatchAsJsonAsync(
             $"/api/calendar/calendars/{calendarId}",
-            new { scope = "work" });
+            new { areaId });
 
         Assert.Equal(HttpStatusCode.NoContent, patchResponse.StatusCode);
 
         // La respuesta de PATCH es vacía; verificamos que settings tampoco lleva contraseña.
         var raw = await (await client.GetAsync("/api/settings")).Content.ReadAsStringAsync();
         Assert.DoesNotContain("secret-password", raw);
+    }
+
+    // ---- Ámbito de un calendario (vista-hoy tareas 1.2 y 1.3) ----
+
+    private static async Task<Guid> AreaAsync(HttpClient client, string name, Guid? parentId = null)
+    {
+        var response = await client.PostAsJsonAsync("/api/areas", new { parentId, name });
+        response.EnsureSuccessStatusCode();
+        return (await response.ReadJsonAsync()).GetProperty("value").GetGuid();
+    }
+
+    private static Task<HttpResponseMessage> LinkAsync(HttpClient client, Guid calendarId, string areaId)
+        => client.PatchAsJsonAsync($"/api/calendar/calendars/{calendarId}", new { areaId });
+
+    private async Task<Guid?> AreaOfCalendarAsync(Guid calendarId)
+    {
+        using var scope = _api.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SynapDbContext>();
+        var id = CalendarId.Create(calendarId).Value;
+        var calendar = await context.Set<Domain.Calendar>().AsNoTracking().SingleAsync(c => c.Id == id);
+        return calendar.AreaId?.Value;
+    }
+
+    private async Task<(HttpClient Client, Guid CalendarId)> ConnectedWithCalendarAsync()
+    {
+        var (client, userId) = await SignedInAsync();
+        await CalendarApiSupport.ConnectCalDavAsync(_api, userId, "sergio@example.com", Home, "secret-password");
+        return (client, await SeedCalendarAsync(userId));
+    }
+
+    [Fact]
+    public async Task Linking_a_calendar_to_an_own_root_area_lists_it_with_that_area()
+    {
+        var (client, calendarId) = await ConnectedWithCalendarAsync();
+        var montrel = await AreaAsync(client, "Montrel");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await LinkAsync(client, calendarId, montrel.ToString())).StatusCode);
+
+        var calendars = (await (await client.GetAsync("/api/calendar/calendars")).ReadJsonAsync())
+            .GetProperty("value").GetProperty("calendars");
+        Assert.Equal(montrel, calendars[0].GetProperty("areaId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Linking_to_a_child_a_foreign_or_an_archived_area_is_a_validation_error()
+    {
+        var (client, calendarId) = await ConnectedWithCalendarAsync();
+        var uni = await AreaAsync(client, "Universidad");
+        var child = await AreaAsync(client, "Cálculo", uni);
+        var archived = await AreaAsync(client, "Antiguo");
+        (await client.PostAsync($"/api/areas/{archived}/archive", null)).EnsureSuccessStatusCode();
+        var (other, _) = await SignedInAsync();
+        var foreign = await AreaAsync(other, "Ajeno");
+
+        foreach (var areaId in new[] { child, archived, foreign })
+        {
+            var response = await LinkAsync(client, calendarId, areaId.ToString());
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("ámbitos principales", await response.ErrorMessageAsync());
+        }
+
+        Assert.Null(await AreaOfCalendarAsync(calendarId));
+    }
+
+    [Fact]
+    public async Task An_empty_area_unlinks_the_calendar()
+    {
+        var (client, calendarId) = await ConnectedWithCalendarAsync();
+        var montrel = await AreaAsync(client, "Montrel");
+        (await LinkAsync(client, calendarId, montrel.ToString())).EnsureSuccessStatusCode();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await LinkAsync(client, calendarId, "")).StatusCode);
+
+        Assert.Null(await AreaOfCalendarAsync(calendarId));
+    }
+
+    [Fact]
+    public async Task Deleting_an_area_unlinks_its_calendars_and_archiving_keeps_the_link()
+    {
+        var (client, calendarId) = await ConnectedWithCalendarAsync();
+        var montrel = await AreaAsync(client, "Montrel");
+        (await LinkAsync(client, calendarId, montrel.ToString())).EnsureSuccessStatusCode();
+
+        (await client.PostAsync($"/api/areas/{montrel}/archive", null)).EnsureSuccessStatusCode();
+        Assert.Equal(montrel, await AreaOfCalendarAsync(calendarId));
+
+        // Archivado, el calendario se lee como sin ámbito.
+        var listed = (await (await client.GetAsync("/api/calendar/calendars")).ReadJsonAsync())
+            .GetProperty("value").GetProperty("calendars");
+        Assert.Equal(JsonValueKind.Null, listed[0].GetProperty("areaId").ValueKind);
+
+        (await client.PostAsync($"/api/areas/{montrel}/restore", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/areas/{montrel}")).StatusCode);
+        Assert.Null(await AreaOfCalendarAsync(calendarId));
     }
 
     // ---- GET /api/calendar/events ----

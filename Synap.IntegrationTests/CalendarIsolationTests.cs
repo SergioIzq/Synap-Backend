@@ -154,6 +154,69 @@ public class CalendarIsolationTests
         Assert.Empty(ok.Events);
     }
 
+    /// <summary>
+    /// vista-hoy tarea 1.4: el filtro por ámbito lee solo los calendarios ligados a él, cada evento
+    /// lleva su ámbito, y un ámbito archivado se lee como ninguno.
+    /// </summary>
+    [Fact]
+    public async Task The_area_filter_reads_only_its_calendars_and_an_archived_area_reads_as_none()
+    {
+        await using var context = _fixture.CreateContext();
+        var user = User.Create(Email.CreateFromDatabase($"{Guid.NewGuid():N}@example.com"), PasswordHash.CreateFromDatabase("hash"));
+        context.Set<User>().Add(user);
+        await context.SaveChangesAsync();
+        var userId = user.Id;
+        context.Set<CalendarConnection>().Add(CalendarConnection.Create(
+            userId.Value, CalendarProvider.CalDav, "u@example.test", UserACalendar,
+            new CalendarCredentialsProtector(_protector).Protect(new CalendarCredentials.CalDav("u", UserAPassword)),
+            DateTime.UtcNow));
+
+        var montrel = Area.CreateRoot(userId, "Montrel", null, null, null, null).Value;
+        var antiguo = Area.CreateRoot(userId, "Antiguo", null, null, null, null).Value;
+        context.Set<Area>().AddRange(montrel, antiguo);
+
+        var work = Calendar.Create(userId, UserACalendar + "work/", "Oficina", null);
+        var home = Calendar.Create(userId, UserACalendar + "home/", "Casa", null);
+        var old = Calendar.Create(userId, UserACalendar + "old/", "Viejo", null);
+        work.SetArea(montrel.Id);
+        old.SetArea(antiguo.Id);
+        context.Set<Calendar>().AddRange(work, home, old);
+        await context.SaveChangesAsync();
+
+        foreach (var (calendar, title) in new[] { (work, "Daily"), (home, "Cena"), (old, "Antigua") })
+        {
+            var fields = new CalendarEventFields($"uid-{title}", title, new DateTime(2026, 10, 7, 9, 0, 0, DateTimeKind.Utc),
+                new DateTime(2026, 10, 7, 10, 0, 0, DateTimeKind.Utc), false, false);
+            context.Set<CalendarEventResource>().Add(CalendarEventResource.Create(
+                calendar.Id, userId, calendar.Href + $"{title}.ics", "\"e1\"", "BEGIN:VCALENDAR\r\nEND:VCALENDAR", fields));
+        }
+
+        antiguo.Archive(DateTime.UtcNow);
+        await context.SaveChangesAsync();
+
+        await using var readContext = _fixture.CreateContext();
+        var reader = new CalendarReader(readContext, NullLogger<CalendarReader>.Instance);
+
+        var onlyMontrel = Assert.IsType<CalendarReadResult.Ok>(
+            await reader.ListEventsAsync(userId.Value, DayStartUtc, DayEndUtc, 10, montrel.Id.Value));
+        var daily = Assert.Single(onlyMontrel.Events);
+        Assert.Equal("Daily", daily.Title);
+        Assert.Equal("Montrel", daily.Area?.Name);
+
+        var all = Assert.IsType<CalendarReadResult.Ok>(await reader.ListEventsAsync(userId.Value, DayStartUtc, DayEndUtc, 10));
+        Assert.Equal(3, all.Events.Count);
+        Assert.Null(all.Events.Single(e => e.Title == "Antigua").Area);
+
+        // Archivado no es ámbito: no se puede filtrar por él, y no tiene calendarios.
+        var archived = Assert.IsType<CalendarReadResult.Ok>(
+            await reader.ListEventsAsync(userId.Value, DayStartUtc, DayEndUtc, 10, antiguo.Id.Value));
+        Assert.Empty(archived.Events);
+
+        var areas = await reader.ListAreasAsync(userId.Value);
+        var link = Assert.Single(areas);
+        Assert.Equal(("Montrel", 1), (link.Area.Name, link.ActiveCalendars));
+    }
+
     private async Task<(Guid UserA, Guid UserB)> CreateUsersAsync()
     {
         await using var context = _fixture.CreateContext();

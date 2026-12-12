@@ -102,6 +102,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
                     b.Property<string>("CTag")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
@@ -142,12 +146,6 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("last_synced_at");
 
-                    b.Property<string>("Scope")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("scope");
-
                     b.Property<string>("ServerColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)")
@@ -163,6 +161,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("idx_calendars_area_id")
+                        .HasFilter("area_id IS NOT NULL");
 
                     b.HasIndex("UserId", "Href")
                         .IsUnique()
@@ -788,6 +790,11 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Synap.Domain.Calendar", b =>
                 {
+                    b.HasOne("Synap.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Synap.Domain.CalendarConnection", null)
                         .WithMany()
                         .HasForeignKey("UserId")

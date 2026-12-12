@@ -8,6 +8,7 @@ public class WorkTaskTests
 {
     private static readonly DateTime Now = new(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
     private static readonly AreaId Area = AreaId.Create(Guid.NewGuid()).Value;
+    private static readonly DateOnly Today = new(2026, 12, 3);
 
     private static WorkTask New(string? status = null) => WorkTask.Create(Area, "Entregar práctica 2", null, status, null, null).Value;
 
@@ -63,10 +64,10 @@ public class WorkTaskTests
     {
         var task = WorkTask.Create(Area, "Enviar presupuesto", "desc", null, "high", new DateOnly(2026, 12, 20)).Value;
 
-        var result = task.ChangeStatus("inProgress", Now);
+        var result = task.ChangeStatus("inProgress", Now, Today);
 
         Assert.True(result.IsSuccess);
-        Assert.False(result.Value);
+        Assert.False(result.Value.JustCompleted);
         Assert.Equal(WorkTaskStatus.InProgress, task.Status);
         Assert.Equal("Enviar presupuesto", task.Title);
         Assert.Equal(WorkTaskPriority.High, task.Priority);
@@ -78,12 +79,12 @@ public class WorkTaskTests
     {
         var task = New();
 
-        Assert.True(task.ChangeStatus("done", Now).Value);
+        Assert.True(task.ChangeStatus("done", Now, Today).Value.JustCompleted);
         Assert.Equal(Now, task.CompletedAt);
-        Assert.False(task.ChangeStatus("done", Now.AddHours(1)).Value);
+        Assert.False(task.ChangeStatus("done", Now.AddHours(1), Today).Value.JustCompleted);
         Assert.Equal(Now, task.CompletedAt);
 
-        Assert.False(task.ChangeStatus("todo", Now.AddHours(2)).Value);
+        Assert.False(task.ChangeStatus("todo", Now.AddHours(2), Today).Value.JustCompleted);
         Assert.Null(task.CompletedAt);
     }
 
@@ -92,7 +93,7 @@ public class WorkTaskTests
     {
         var task = New();
 
-        Assert.Equal(WorkTask.EmptyTitle, task.Edit(" ", null, null, null, null, Now).Error);
+        Assert.Equal(WorkTask.EmptyTitle, task.Edit(" ", null, null, null, null, null, Now, Today).Error);
         Assert.Equal("Entregar práctica 2", task.Title);
     }
 
@@ -110,7 +111,7 @@ public class WorkTaskTests
         Assert.Equal(5, task.ChecklistDone);
         Assert.Equal(WorkTaskStatus.InProgress, task.Status);
 
-        task.ChangeStatus("todo", Now);
+        task.ChangeStatus("todo", Now, Today);
         Assert.Equal(5, task.ChecklistDone);
     }
 

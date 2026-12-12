@@ -10,8 +10,8 @@ namespace Synap.Infrastructure.Persistence.Command.Configurations;
 /// <summary>assistant-reminders design.md Decision 7.</summary>
 public sealed class ReminderConfiguration : IEntityTypeConfiguration<Reminder>
 {
-    /// <summary>Stored as the same short string the LLM and the web app's selector produce.</summary>
-    private static readonly ValueConverter<Recurrence, string> RecurrenceConverter =
+    /// <summary>Stored as the same short string the LLM and the web app's selector produce. Task recurrence reuses it.</summary>
+    internal static readonly ValueConverter<Recurrence, string> RecurrenceConverter =
         new(recurrence => recurrence.ToString(), stored => Recurrence.CreateFromDatabase(stored));
 
     public void Configure(EntityTypeBuilder<Reminder> builder)

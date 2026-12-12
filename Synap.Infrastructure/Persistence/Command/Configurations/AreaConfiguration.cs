@@ -114,6 +114,11 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(t => t.Status).HasColumnName("status").HasConversion<short>().IsRequired();
         builder.Property(t => t.Priority).HasColumnName("priority").HasConversion<short>().IsRequired();
         builder.Property(t => t.DueDate).HasColumnName("due_date");
+
+        builder.Property(t => t.Recurrence)
+            .HasColumnName("recurrence")
+            .HasMaxLength(Recurrence.MaxLength)
+            .HasConversion(ReminderConfiguration.RecurrenceConverter);
         builder.Property(t => t.CompletedAt).HasColumnName("completed_at");
         builder.Property(t => t.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

@@ -52,7 +52,7 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
                (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
                (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
-               t.created_at AS CreatedAt
+               t.created_at AS CreatedAt, t.recurrence AS Recurrence
         FROM tasks t
         JOIN areas a ON a.id = t.area_id
         JOIN eff ON eff.id = t.area_id
@@ -133,7 +133,7 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                    t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
                    (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
                    (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
-                   t.created_at AS CreatedAt,
+                   t.created_at AS CreatedAt, t.recurrence AS Recurrence,
                    eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
             FROM tasks t
             JOIN areas a ON a.id = t.area_id
@@ -173,7 +173,8 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                 r.AreaColor,
                 r.ChecklistDone,
                 r.ChecklistTotal,
-                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc)),
+                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+                r.Recurrence),
             r.RootAreaId,
             r.RootAreaName)).ToList();
     }
@@ -207,14 +208,15 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
             r.AreaColor,
             r.ChecklistDone,
             r.ChecklistTotal,
-            DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc))).ToList();
+            DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+            r.Recurrence)).ToList();
     }
 
     private sealed record SummaryRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
-        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt);
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence);
 
     private sealed record TodayRow(
         int Bucket, Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName,
-        string? AreaColor, int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, Guid RootAreaId, string RootAreaName);
+        string? AreaColor, int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, Guid RootAreaId, string RootAreaName);
 }

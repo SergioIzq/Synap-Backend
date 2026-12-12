@@ -23,6 +23,14 @@ public class TasksController : AbsController
     public async Task<IActionResult> ByDueDate([FromQuery] DateOnly dueFrom, [FromQuery] DateOnly dueTo)
         => await SendAndHandleAsync(new ListTasksByDueQuery(dueFrom, dueTo));
 
+    /// <summary>
+    /// Las tareas cuyo título o descripción contienen <paramref name="q"/>, sin distinguir
+    /// mayúsculas ni acentos (busqueda-global D2). Menos de dos caracteres devuelve una lista vacía.
+    /// </summary>
+    [HttpGet("search")]
+    public async Task<IActionResult> Search([FromQuery] string? q)
+        => await SendAndHandleAsync(new SearchTasksQuery(q));
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateTaskRequest request)
         => await SendAndHandleAsync(new CreateTaskCommand(

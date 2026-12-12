@@ -20,7 +20,8 @@ public sealed record CreateTaskCommand(
     string? Status = null,
     string? Priority = null,
     DateOnly? DueDate = null,
-    IReadOnlyList<string>? Checklist = null) : ICommand<Guid>;
+    IReadOnlyList<string>? Checklist = null,
+    string? Recurrence = null) : ICommand<Guid>;
 
 public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand, Guid>
 {
@@ -46,7 +47,7 @@ public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand
             return Result.Failure<Guid>(area.Error);
         }
 
-        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist);
+        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist, request.Recurrence);
         if (task.IsFailure)
         {
             return Result.Failure<Guid>(task.Error);
@@ -60,53 +61,66 @@ public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand
 
 /// <summary>
 /// Lo que devuelve un cambio de estado: cuántos recordatorios pendientes se cancelaron porque la
-/// tarea pasó a «hecha», para que la web lo avise (design.md Risks).
+/// tarea pasó a «hecha», para que la web lo avise (design.md Risks), y la siguiente ocurrencia si
+/// la tarea se repetía (tareas-recurrentes D4), para que la web la muestre sin otra petición.
 /// </summary>
-public sealed record TaskStatusChange(string Status, int CancelledReminders);
+public sealed record TaskStatusChange(string Status, int CancelledReminders, TaskOccurrence? NextOccurrence = null);
 
-/// <summary>Todos los campos de una tarea, con la misma validación que la creación.</summary>
+/// <summary>La tarea creada al completar una que se repite.</summary>
+public sealed record TaskOccurrence(Guid Id, DateOnly DueDate);
+
+/// <summary>
+/// Todos los campos de una tarea, con la misma validación que la creación. Una
+/// <paramref name="Recurrence"/> null deja la tarea sin repetición.
+/// </summary>
 public sealed record UpdateTaskCommand(
     Guid TaskId,
     string? Title,
     string? Description,
     string? Status,
     string? Priority,
-    DateOnly? DueDate) : ICommand<TaskStatusChange>;
+    DateOnly? DueDate,
+    string? Recurrence = null) : ICommand<TaskStatusChange>;
 
 public sealed class UpdateTaskCommandHandler : ICommandHandler<UpdateTaskCommand, TaskStatusChange>
 {
     private readonly IWorkTaskWriteRepository _taskWriteRepository;
     private readonly ITaskReminderRepository _taskReminderRepository;
+    private readonly IUserReadRepository _userReadRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
 
     public UpdateTaskCommandHandler(
-        IWorkTaskWriteRepository taskWriteRepository, ITaskReminderRepository taskReminderRepository, IUnitOfWork unitOfWork, IUserContext userContext)
+        IWorkTaskWriteRepository taskWriteRepository, ITaskReminderRepository taskReminderRepository, IUserReadRepository userReadRepository,
+        IUnitOfWork unitOfWork, IUserContext userContext)
     {
         _taskWriteRepository = taskWriteRepository;
         _taskReminderRepository = taskReminderRepository;
+        _userReadRepository = userReadRepository;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
     }
 
     public async Task<Result<TaskStatusChange>> Handle(UpdateTaskCommand request, CancellationToken cancellationToken)
     {
-        var task = await _taskWriteRepository.GetOwnedAsync(request.TaskId, _userContext.RequireUserId(), cancellationToken);
+        var userId = _userContext.RequireUserId();
+        var task = await _taskWriteRepository.GetOwnedAsync(request.TaskId, userId, cancellationToken);
         if (task is null)
         {
             return Result.Failure<TaskStatusChange>(WorkTask.NotFound);
         }
 
         var now = DateTime.UtcNow;
-        var edited = task.Edit(request.Title, request.Description, request.Status, request.Priority, request.DueDate, now);
+        var today = await TaskOutcomes.TodayAsync(_userReadRepository, userId, now, cancellationToken);
+        var edited = task.Edit(request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Recurrence, now, today);
         if (edited.IsFailure)
         {
             return Result.Failure<TaskStatusChange>(edited.Error);
         }
 
-        var cancelled = edited.Value ? await TaskReminders.CancelPendingAsync(_taskReminderRepository, task, now, cancellationToken) : 0;
+        var change = await TaskOutcomes.ApplyAsync(_taskWriteRepository, _taskReminderRepository, task, edited.Value, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success(new TaskStatusChange(WorkTaskWire.ToWire(task.Status), cancelled));
+        return Result.Success(change);
     }
 }
 
@@ -117,36 +131,41 @@ public sealed class ChangeTaskStatusCommandHandler : ICommandHandler<ChangeTaskS
 {
     private readonly IWorkTaskWriteRepository _taskWriteRepository;
     private readonly ITaskReminderRepository _taskReminderRepository;
+    private readonly IUserReadRepository _userReadRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
 
     public ChangeTaskStatusCommandHandler(
-        IWorkTaskWriteRepository taskWriteRepository, ITaskReminderRepository taskReminderRepository, IUnitOfWork unitOfWork, IUserContext userContext)
+        IWorkTaskWriteRepository taskWriteRepository, ITaskReminderRepository taskReminderRepository, IUserReadRepository userReadRepository,
+        IUnitOfWork unitOfWork, IUserContext userContext)
     {
         _taskWriteRepository = taskWriteRepository;
         _taskReminderRepository = taskReminderRepository;
+        _userReadRepository = userReadRepository;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
     }
 
     public async Task<Result<TaskStatusChange>> Handle(ChangeTaskStatusCommand request, CancellationToken cancellationToken)
     {
-        var task = await _taskWriteRepository.GetOwnedAsync(request.TaskId, _userContext.RequireUserId(), cancellationToken);
+        var userId = _userContext.RequireUserId();
+        var task = await _taskWriteRepository.GetOwnedAsync(request.TaskId, userId, cancellationToken);
         if (task is null)
         {
             return Result.Failure<TaskStatusChange>(WorkTask.NotFound);
         }
 
         var now = DateTime.UtcNow;
-        var changed = task.ChangeStatus(request.Status, now);
+        var today = await TaskOutcomes.TodayAsync(_userReadRepository, userId, now, cancellationToken);
+        var changed = task.ChangeStatus(request.Status, now, today);
         if (changed.IsFailure)
         {
             return Result.Failure<TaskStatusChange>(changed.Error);
         }
 
-        var cancelled = changed.Value ? await TaskReminders.CancelPendingAsync(_taskReminderRepository, task, now, cancellationToken) : 0;
+        var change = await TaskOutcomes.ApplyAsync(_taskWriteRepository, _taskReminderRepository, task, changed.Value, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success(new TaskStatusChange(WorkTaskWire.ToWire(task.Status), cancelled));
+        return Result.Success(change);
     }
 }
 
@@ -234,6 +253,40 @@ internal static class TaskAreas
         }
 
         return lineage.Archived ? Result.Failure<AreaId>(whenArchived) : Result.Success(AreaId.CreateFromDatabase(areaId));
+    }
+}
+
+/// <summary>Lo que sigue a un cambio de estado: recordatorios cancelados y siguiente ocurrencia.</summary>
+internal static class TaskOutcomes
+{
+    /// <summary>El día local del usuario, desde el que se calcula la siguiente ocurrencia (tareas-recurrentes D2).</summary>
+    public static async Task<DateOnly> TodayAsync(
+        IUserReadRepository userReadRepository, Guid userId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var settings = await userReadRepository.GetReminderSettingsAsync(userId, cancellationToken);
+        return DateOnly.FromDateTime(UserClock.ToLocal(nowUtc, settings?.Timezone));
+    }
+
+    /// <summary>
+    /// Cancela los recordatorios y añade la siguiente ocurrencia sin guardar: quien llama guarda todo
+    /// en la misma unidad de trabajo que el cambio de estado.
+    /// </summary>
+    public static async Task<TaskStatusChange> ApplyAsync(
+        IWorkTaskWriteRepository taskWriteRepository, ITaskReminderRepository taskReminderRepository, WorkTask task,
+        TaskStatusOutcome outcome, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var cancelled = outcome.JustCompleted
+            ? await TaskReminders.CancelPendingAsync(taskReminderRepository, task, nowUtc, cancellationToken)
+            : 0;
+
+        TaskOccurrence? next = null;
+        if (outcome.Next is { DueDate: { } due } created)
+        {
+            await taskWriteRepository.CreateAsync(created, cancellationToken);
+            next = new TaskOccurrence(created.Id.Value, due);
+        }
+
+        return new TaskStatusChange(WorkTaskWire.ToWire(task.Status), cancelled, next);
     }
 }
 

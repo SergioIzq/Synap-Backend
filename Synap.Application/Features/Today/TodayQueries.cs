@@ -42,7 +42,8 @@ public sealed record TodayTaskDto(
     int ChecklistDone,
     int ChecklistTotal,
     Guid RootAreaId,
-    string RootAreaName);
+    string RootAreaName,
+    string? Recurrence = null);
 
 public sealed record TodayEventDto(
     string Title,
@@ -198,5 +199,6 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         item.Task.ChecklistDone,
         item.Task.ChecklistTotal,
         item.RootAreaId,
-        item.RootAreaName);
+        item.RootAreaName,
+        item.Task.Recurrence);
 }

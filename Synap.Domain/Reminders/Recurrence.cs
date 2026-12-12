@@ -120,6 +120,39 @@ public readonly record struct Recurrence
         return UserClock.ToUtc(next, zone);
     }
 
+    /// <summary>
+    /// La fecha de la siguiente ocurrencia de una tarea (tareas-recurrentes design.md D2): la
+    /// primera de la regla posterior a <paramref name="after"/> y no anterior a
+    /// <paramref name="today"/>. Así una tarea completada con retraso no deja atrasadas en cadena:
+    /// salta a la primera fecha desde hoy. Aritmética de fechas pura; la zona solo decide qué día es
+    /// <paramref name="today"/>, y eso lo resuelve quien llama.
+    /// </summary>
+    public DateOnly NextOnOrAfter(DateOnly after, DateOnly today)
+    {
+        var next = NextDate(after);
+        if (next >= today)
+        {
+            return next;
+        }
+
+        // Empieza en la víspera de hoy: la siguiente estrictamente posterior es la primera >= hoy.
+        return NextDate(today.AddDays(-1));
+    }
+
+    /// <summary>La primera fecha de la regla estrictamente posterior a <paramref name="day"/>.</summary>
+    private DateOnly NextDate(DateOnly day) => Kind switch
+    {
+        RecurrenceKind.Daily => day.AddDays(1),
+        RecurrenceKind.Weekly => day.AddDays(DaysUntilNext(day.DayOfWeek)),
+        _ => NextMonthlyDate(day),
+    };
+
+    private DateOnly NextMonthlyDate(DateOnly day)
+    {
+        var candidate = new DateOnly(day.Year, day.Month, Value);
+        return candidate > day ? candidate : candidate.AddMonths(1);
+    }
+
     /// <summary>Always 1 to 7: the same weekday means next week, not today.</summary>
     private int DaysUntilNext(DayOfWeek current)
     {

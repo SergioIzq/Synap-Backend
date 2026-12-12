@@ -53,7 +53,8 @@ public sealed record TaskSummary(
     string? AreaColor,
     int ChecklistDone,
     int ChecklistTotal,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? Recurrence = null);
 
 /// <summary>En qué sección de «Hoy» cae una tarea.</summary>
 public enum TodayTaskBucket
@@ -79,6 +80,7 @@ public sealed record TaskDetail(
     string Status,
     string Priority,
     DateOnly? DueDate,
+    string? Recurrence,
     DateTime? CompletedAt,
     DateTime CreatedAt,
     DateTime UpdatedAt,
@@ -93,6 +95,7 @@ public sealed record TaskDetail(
         WorkTaskWire.ToWire(task.Status),
         WorkTaskWire.ToWire(task.Priority),
         task.DueDate,
+        task.Recurrence?.ToString(),
         task.CompletedAt,
         task.FechaCreacion,
         task.UpdatedAt,

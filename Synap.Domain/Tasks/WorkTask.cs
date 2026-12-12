@@ -31,6 +31,7 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     public static readonly Error ChecklistFull = Error.Validation($"Una checklist puede tener como mucho {MaxChecklistItems} ítems.");
     public static readonly Error ItemNotFound = Error.NotFound("Ítem de la checklist no encontrado.");
     public static readonly Error InvalidOrder = Error.Validation("El nuevo orden tiene que incluir exactamente todos los ítems de la checklist.");
+    public static readonly Error RecurrenceNeedsDueDate = Error.Validation("Una tarea solo puede repetirse si tiene fecha límite.");
 
     private readonly List<ChecklistItem> _items = [];
 
@@ -59,6 +60,12 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// <summary>Un día, no un instante: no depende de la zona del usuario (design.md D4).</summary>
     public DateOnly? DueDate { get; private set; }
 
+    /// <summary>
+    /// Cómo se repite (tareas-recurrentes): la misma regla que los recordatorios. Solo puede
+    /// tenerla una tarea con fecha límite, que es desde donde se calcula la siguiente ocurrencia.
+    /// </summary>
+    public Recurrence? Recurrence { get; private set; }
+
     /// <summary>Cuándo pasó a «hecha»; null mientras no lo esté.</summary>
     public DateTime? CompletedAt { get; private set; }
 
@@ -75,15 +82,28 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// <paramref name="checklist"/> es la checklist inicial (crear-tarea-con-checklist D1): cada texto
     /// pasa a ser un ítem sin marcar, en el orden recibido, con las mismas reglas que
     /// <see cref="AddItem"/>. Si un ítem no es válido, no se crea la tarea.
+    /// <paramref name="recurrence"/> es la repetición con su nombre de la API («daily», «weekly:0»,
+    /// «monthly:15»); exige fecha límite.
     /// </summary>
     public static Result<WorkTask> Create(
         AreaId areaId, string? title, string? description, string? status, string? priority, DateOnly? dueDate,
-        IReadOnlyList<string>? checklist = null)
+        IReadOnlyList<string>? checklist = null, string? recurrence = null)
     {
         var fields = Validate(title, description, status, priority);
         if (fields.IsFailure)
         {
             return Result.Failure<WorkTask>(fields.Error);
+        }
+
+        var parsedRecurrence = Synap.Domain.Recurrence.ParseOptional(recurrence);
+        if (parsedRecurrence.IsFailure)
+        {
+            return Result.Failure<WorkTask>(parsedRecurrence.Error);
+        }
+
+        if (parsedRecurrence.Value is not null && dueDate is null)
+        {
+            return Result.Failure<WorkTask>(RecurrenceNeedsDueDate);
         }
 
         // El límite se comprueba antes de construir ningún ítem.
@@ -95,7 +115,10 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         var (cleanTitle, cleanDescription, parsedStatus, parsedPriority) = fields.Value;
         var task = new WorkTask(
             WorkTaskId.Create(Guid.NewGuid()).Value, areaId, cleanTitle, cleanDescription,
-            parsedStatus ?? WorkTaskStatus.Todo, parsedPriority ?? WorkTaskPriority.Medium, dueDate);
+            parsedStatus ?? WorkTaskStatus.Todo, parsedPriority ?? WorkTaskPriority.Medium, dueDate)
+        {
+            Recurrence = parsedRecurrence.Value,
+        };
 
         foreach (var text in checklist ?? [])
         {
@@ -112,14 +135,38 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
 
     /// <summary>
     /// Todos los campos a la vez, con la misma validación que la creación. Devuelve si la tarea
-    /// acaba de pasar a «hecha», que es cuando hay que cancelar sus recordatorios (design.md D5).
+    /// acaba de pasar a «hecha», que es cuando hay que cancelar sus recordatorios (design.md D5), y
+    /// la siguiente ocurrencia si se repetía (tareas-recurrentes D3).
+    /// Quitar la fecha límite quita también la repetición que ya tenía; pedir una repetición nueva
+    /// sin fecha se rechaza. <paramref name="today"/> es el día local del usuario.
     /// </summary>
-    public Result<bool> Edit(string? title, string? description, string? status, string? priority, DateOnly? dueDate, DateTime nowUtc)
+    public Result<TaskStatusOutcome> Edit(
+        string? title, string? description, string? status, string? priority, DateOnly? dueDate, string? recurrence,
+        DateTime nowUtc, DateOnly today)
     {
         var fields = Validate(title, description, status, priority);
         if (fields.IsFailure)
         {
-            return Result.Failure<bool>(fields.Error);
+            return Result.Failure<TaskStatusOutcome>(fields.Error);
+        }
+
+        var parsedRecurrence = Synap.Domain.Recurrence.ParseOptional(recurrence);
+        if (parsedRecurrence.IsFailure)
+        {
+            return Result.Failure<TaskStatusOutcome>(parsedRecurrence.Error);
+        }
+
+        var newRecurrence = parsedRecurrence.Value;
+        if (dueDate is null && newRecurrence is not null)
+        {
+            // La que ya tenía cae con la fecha (specs/tareas «Quitar la fecha»); una distinta sin
+            // fecha no tendría desde dónde calcularse.
+            if (newRecurrence != Recurrence)
+            {
+                return Result.Failure<TaskStatusOutcome>(RecurrenceNeedsDueDate);
+            }
+
+            newRecurrence = null;
         }
 
         var (cleanTitle, cleanDescription, parsedStatus, parsedPriority) = fields.Value;
@@ -127,22 +174,26 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         Description = cleanDescription;
         Priority = parsedPriority ?? WorkTaskPriority.Medium;
         DueDate = dueDate;
-        var completed = ApplyStatus(parsedStatus ?? WorkTaskStatus.Todo, nowUtc);
+        Recurrence = newRecurrence;
+        var outcome = ApplyStatusAndRepeat(parsedStatus ?? WorkTaskStatus.Todo, nowUtc, today);
         UpdatedAt = nowUtc;
-        return Result.Success(completed);
+        return Result.Success(outcome);
     }
 
-    /// <summary>Solo el estado. Devuelve si la tarea acaba de pasar a «hecha».</summary>
-    public Result<bool> ChangeStatus(string? status, DateTime nowUtc)
+    /// <summary>
+    /// Solo el estado. Devuelve si la tarea acaba de pasar a «hecha» y, si se repetía, la
+    /// siguiente ocurrencia, que quien llama guarda en la misma unidad de trabajo.
+    /// </summary>
+    public Result<TaskStatusOutcome> ChangeStatus(string? status, DateTime nowUtc, DateOnly today)
     {
         if (WorkTaskWire.ParseStatus(status) is not { } parsed)
         {
-            return Result.Failure<bool>(InvalidStatus);
+            return Result.Failure<TaskStatusOutcome>(InvalidStatus);
         }
 
-        var completed = ApplyStatus(parsed, nowUtc);
+        var outcome = ApplyStatusAndRepeat(parsed, nowUtc, today);
         UpdatedAt = nowUtc;
-        return Result.Success(completed);
+        return Result.Success(outcome);
     }
 
     /// <summary>Que el destino sea del usuario y no esté archivado lo comprueba quien llama.</summary>
@@ -233,6 +284,36 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
 
     private ChecklistItem? Find(Guid itemId) => _items.FirstOrDefault(i => i.Id.Value == itemId);
 
+    /// <summary>
+    /// Al completar una tarea que se repite, crea la siguiente (tareas-recurrentes D1 y D3): la misma
+    /// tarea por hacer, con la checklist sin marcar y la fecha de la regla. La completada pierde la
+    /// repetición y queda como historial, así que reabrirla y completarla otra vez no crea otra.
+    /// </summary>
+    private TaskStatusOutcome ApplyStatusAndRepeat(WorkTaskStatus status, DateTime nowUtc, DateOnly today)
+    {
+        var completed = ApplyStatus(status, nowUtc);
+        if (!completed || Recurrence is not { } recurrence || DueDate is not { } due)
+        {
+            return new TaskStatusOutcome(completed, null);
+        }
+
+        var next = new WorkTask(
+            WorkTaskId.Create(Guid.NewGuid()).Value, AreaId, Title, Description, WorkTaskStatus.Todo, Priority,
+            recurrence.NextOnOrAfter(due, today))
+        {
+            Recurrence = recurrence,
+        };
+
+        foreach (var item in Checklist)
+        {
+            // Textos ya validados y dentro del límite: copiarlos no puede fallar.
+            next.AddItem(item.Text, next.FechaCreacion);
+        }
+
+        Recurrence = null;
+        return new TaskStatusOutcome(true, next);
+    }
+
     /// <summary>Devuelve true solo en la transición a «hecha».</summary>
     private bool ApplyStatus(WorkTaskStatus status, DateTime nowUtc)
     {
@@ -285,3 +366,9 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         return Result.Success<(string, string?, WorkTaskStatus?, WorkTaskPriority?)>((cleanTitle, cleanDescription, parsedStatus, parsedPriority));
     }
 }
+
+/// <summary>
+/// El resultado de cambiar el estado de una tarea: si acaba de pasar a «hecha» y, si se repetía,
+/// la siguiente ocurrencia por guardar (tareas-recurrentes D3).
+/// </summary>
+public sealed record TaskStatusOutcome(bool JustCompleted, WorkTask? Next);

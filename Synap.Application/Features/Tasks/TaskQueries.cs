@@ -103,3 +103,73 @@ public sealed class ListTasksByDueQueryHandler : IQueryHandler<ListTasksByDueQue
             _userContext.RequireUserId(), request.From, request.To, cancellationToken));
     }
 }
+
+/// <summary>
+/// Un resultado de la búsqueda de tareas (specs/busqueda-global «Buscar tareas por texto»): la tarea
+/// con su elemento, su color efectivo y su ámbito raíz.
+/// </summary>
+public sealed record TaskSearchResult(
+    Guid Id,
+    string Title,
+    string Status,
+    string Priority,
+    DateOnly? DueDate,
+    Guid AreaId,
+    string AreaName,
+    string? AreaColor,
+    Guid RootAreaId,
+    string RootAreaName,
+    string? Recurrence);
+
+/// <summary>Las tareas del usuario que contienen el texto, para la paleta de búsqueda.</summary>
+public sealed record SearchTasksQuery(string? Text) : IQuery<IReadOnlyList<TaskSearchResult>>
+{
+    /// <summary>Con una letra casi todo coincide: no se busca.</summary>
+    public const int MinLength = 2;
+
+    /// <summary>La paleta muestra cinco; el resto queda para quien use la API.</summary>
+    public const int MaxResults = 20;
+
+    /// <summary>Lo que se busca, recortado al largo de un título.</summary>
+    public const int MaxLength = WorkTask.MaxTitleLength;
+}
+
+public sealed class SearchTasksQueryHandler : IQueryHandler<SearchTasksQuery, IReadOnlyList<TaskSearchResult>>
+{
+    private readonly IWorkTaskReadRepository _taskReadRepository;
+    private readonly IUserContext _userContext;
+
+    public SearchTasksQueryHandler(IWorkTaskReadRepository taskReadRepository, IUserContext userContext)
+    {
+        _taskReadRepository = taskReadRepository;
+        _userContext = userContext;
+    }
+
+    public async Task<Result<IReadOnlyList<TaskSearchResult>>> Handle(SearchTasksQuery request, CancellationToken cancellationToken)
+    {
+        var text = request.Text?.Trim() ?? string.Empty;
+        if (text.Length < SearchTasksQuery.MinLength)
+        {
+            return Result.Success<IReadOnlyList<TaskSearchResult>>([]);
+        }
+
+        if (text.Length > SearchTasksQuery.MaxLength)
+        {
+            text = text[..SearchTasksQuery.MaxLength];
+        }
+
+        var hits = await _taskReadRepository.SearchAsync(_userContext.RequireUserId(), text, SearchTasksQuery.MaxResults, cancellationToken);
+        return Result.Success<IReadOnlyList<TaskSearchResult>>(hits.Select(h => new TaskSearchResult(
+            h.Task.Id,
+            h.Task.Title,
+            h.Task.Status,
+            h.Task.Priority,
+            h.Task.DueDate,
+            h.Task.AreaId,
+            h.Task.AreaName,
+            h.Task.AreaColor,
+            h.RootAreaId,
+            h.RootAreaName,
+            h.Task.Recurrence)).ToList());
+    }
+}

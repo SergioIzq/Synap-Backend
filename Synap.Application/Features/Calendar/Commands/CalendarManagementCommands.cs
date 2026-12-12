@@ -13,10 +13,13 @@ namespace Synap.Application.Features.Calendar.Commands;
 /// (design.md Decisión 6). Desactivar borra los eventos copiados y resetea el estado de
 /// sincronización para que al activarlo se rehaga (specs/calendar-integration "Calendario desactivado").
 /// Un id ajeno devuelve NotFound.
+///
+/// El ámbito llega como texto, igual que el color: null es «no cambiar», vacío es «sin ámbito» y
+/// un id tiene que ser un ámbito raíz propio y no archivado (vista-hoy design.md D5).
 /// </summary>
 public sealed record PatchCalendarCommand(
     Guid CalendarId,
-    string? Scope,
+    string? AreaId,
     string? Color,
     bool? Enabled)
     : ICommand;
@@ -24,12 +27,15 @@ public sealed record PatchCalendarCommand(
 public sealed class PatchCalendarCommandHandler : ICommandHandler<PatchCalendarCommand>
 {
     private readonly ICalendarStore _store;
+    private readonly IAreaWriteRepository _areas;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
 
-    public PatchCalendarCommandHandler(ICalendarStore store, IUnitOfWork unitOfWork, IUserContext userContext)
+    public PatchCalendarCommandHandler(
+        ICalendarStore store, IAreaWriteRepository areas, IUnitOfWork unitOfWork, IUserContext userContext)
     {
         _store = store;
+        _areas = areas;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
     }
@@ -43,15 +49,25 @@ public sealed class PatchCalendarCommandHandler : ICommandHandler<PatchCalendarC
             return Result.Failure(Domain.Calendar.NotFound);
         }
 
-        if (request.Scope is not null)
+        if (request.AreaId is not null)
         {
-            var scope = CalendarScopes.Parse(request.Scope);
-            if (scope is null)
+            if (string.IsNullOrWhiteSpace(request.AreaId))
             {
-                return Result.Failure(Domain.Calendar.InvalidScope);
+                calendar.SetArea(null);
             }
+            else
+            {
+                // Mal formado, ajeno, no raíz o archivado: el mismo error, quien llama no distingue.
+                var area = Guid.TryParse(request.AreaId, out var areaId)
+                    ? await _areas.GetOwnedAsync(areaId, userId, cancellationToken)
+                    : null;
+                if (area is null || area.ParentId is not null || area.ArchivedAt is not null)
+                {
+                    return Result.Failure(Domain.Calendar.InvalidArea);
+                }
 
-            calendar.ChangeScope(scope.Value);
+                calendar.SetArea(area.Id);
+            }
         }
 
         if (request.Color is not null)

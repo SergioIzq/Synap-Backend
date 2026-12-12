@@ -36,7 +36,7 @@ public sealed class CalendarReader : ICalendarReader
         DateTime fromUtc,
         DateTime toUtc,
         int maxEvents,
-        CalendarScope? scope = null,
+        Guid? areaId = null,
         CancellationToken cancellationToken = default)
     {
         var user = UserId.CreateFromDatabase(userId);
@@ -68,7 +68,19 @@ public sealed class CalendarReader : ICalendarReader
             connection.NeedsReconnectSince is not null,
             calendars.Any(c => c.LastSyncError is not null));
 
-        var shown = calendars.Where(c => scope is null || c.Scope == scope).ToDictionary(c => c.Id);
+        // Los ámbitos raíz no archivados del usuario: un vínculo a uno archivado cuenta como sin
+        // ámbito (vista-hoy design.md D5).
+        var areas = await _context.Set<Area>()
+            .AsNoTracking()
+            .Where(a => a.UserId == user && a.ParentId == null && a.ArchivedAt == null)
+            .Select(a => new { a.Id, a.Name, a.Position })
+            .ToListAsync(cancellationToken);
+        var areaById = areas.ToDictionary(a => a.Id.Value, a => new CalendarArea(a.Id.Value, a.Name, a.Position));
+
+        CalendarArea? AreaOf(StoredCalendar calendar)
+            => calendar.AreaId is { } id && areaById.TryGetValue(id.Value, out var area) ? area : null;
+
+        var shown = calendars.Where(c => areaId is null || AreaOf(c)?.Id == areaId).ToDictionary(c => c.Id);
         if (shown.Count == 0 || maxEvents <= 0 || toUtc <= fromUtc)
         {
             return new CalendarReadResult.Ok([], state);
@@ -93,7 +105,7 @@ public sealed class CalendarReader : ICalendarReader
         foreach (var candidate in candidates)
         {
             var calendar = shown[candidate.CalendarId];
-            var source = new CalendarEventSource(calendar.Id.Value, calendar.DisplayName, calendar.EffectiveColor, calendar.Scope);
+            var source = new CalendarEventSource(calendar.Id.Value, calendar.DisplayName, calendar.EffectiveColor, AreaOf(calendar));
 
             try
             {
@@ -115,5 +127,27 @@ public sealed class CalendarReader : ICalendarReader
 
         return new CalendarReadResult.Ok(
             [.. events.OrderBy(e => e.StartUtc).ThenBy(e => e.EndUtc).Take(maxEvents)], state);
+    }
+
+    public async Task<IReadOnlyList<CalendarAreaLinks>> ListAreasAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = UserId.CreateFromDatabase(userId);
+
+        var areas = await _context.Set<Area>()
+            .AsNoTracking()
+            .Where(a => a.UserId == user && a.ParentId == null && a.ArchivedAt == null)
+            .OrderBy(a => a.Position)
+            .Select(a => new { a.Id, a.Name, a.Position })
+            .ToListAsync(cancellationToken);
+
+        var linked = await _context.Set<StoredCalendar>()
+            .AsNoTracking()
+            .Where(c => c.UserId == user && c.Enabled && c.AreaId != null)
+            .Select(c => c.AreaId!.Value)
+            .ToListAsync(cancellationToken);
+
+        return [.. areas.Select(a => new CalendarAreaLinks(
+            new CalendarArea(a.Id.Value, a.Name, a.Position),
+            linked.Count(id => id == a.Id)))];
     }
 }

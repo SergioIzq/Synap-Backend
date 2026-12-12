@@ -7,6 +7,7 @@ using Synap.Infrastructure.Services.Calendar;
 using Synap.Infrastructure.Services.Secrets;
 using Synap.Shared.Application.Interfaces;
 using Synap.Shared.Domain.ValueObjects;
+using Synap.Shared.Domain.ValueObjects.Ids;
 using System.Security.Cryptography;
 using Xunit;
 
@@ -118,9 +119,9 @@ public class CalendarSynchronizerTests
         Assert.Equal(2, calendars.Count);
         Assert.Contains(calendars, c => c.Href == Personal);
         Assert.Contains(calendars, c => c.Href == Work);
-        // Los nuevos empiezan activos y Personal (specs/calendar-integration).
+        // Los nuevos empiezan activos y sin ámbito (specs/calendar-integration «Calendario nuevo»).
         Assert.All(calendars, c => Assert.True(c.Enabled));
-        Assert.All(calendars, c => Assert.Equal(CalendarScope.Personal, c.Scope));
+        Assert.All(calendars, c => Assert.Null(c.AreaId));
     }
 
     [Fact]
@@ -208,7 +209,9 @@ public class CalendarSynchronizerTests
             var personal = await ctx.Set<Domain.Calendar>().SingleAsync(c => c.UserId.Value == userId && c.Href == Personal);
             var work = await ctx.Set<Domain.Calendar>().SingleAsync(c => c.UserId.Value == userId && c.Href == Work);
 
-            personal.ChangeScope(CalendarScope.Work);
+            var area = Area.CreateRoot(UserId.CreateFromDatabase(userId), "Montrel", null, null, null, null).Value;
+            ctx.Add(area);
+            personal.SetArea(area.Id);
             var colorResult = personal.ChangeColor("#123456");
             Assert.True(colorResult.IsSuccess);
             work.Disable();
@@ -225,7 +228,7 @@ public class CalendarSynchronizerTests
             var personal = await ctx.Set<Domain.Calendar>().SingleAsync(c => c.UserId.Value == userId && c.Href == Personal);
             var work = await ctx.Set<Domain.Calendar>().SingleAsync(c => c.UserId.Value == userId && c.Href == Work);
 
-            Assert.Equal(CalendarScope.Work, personal.Scope);
+            Assert.NotNull(personal.AreaId);
             Assert.Equal("#123456", personal.Color);
             Assert.False(work.Enabled);
         }

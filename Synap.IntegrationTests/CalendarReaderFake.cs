@@ -29,12 +29,15 @@ public sealed class CalendarReaderFake : ICalendarReader
         Result = new CalendarReadResult.Ok(events, new CalendarCopyState(lastSyncedAt, needsReconnect, SyncFailing: !needsReconnect));
 
     public Task<CalendarReadResult> ListEventsAsync(
-        Guid userId, DateTime fromUtc, DateTime toUtc, int maxEvents, CalendarScope? scope = null,
+        Guid userId, DateTime fromUtc, DateTime toUtc, int maxEvents, Guid? areaId = null,
         CancellationToken cancellationToken = default)
     {
         ReadFor.Add(userId);
         return Task.FromResult(Result);
     }
+
+    public Task<IReadOnlyList<CalendarAreaLinks>> ListAreasAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CalendarAreaLinks>>([]);
 }
 
 /// <summary>

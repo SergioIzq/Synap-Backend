@@ -32,12 +32,15 @@ public sealed class CalendarConfiguration : IEntityTypeConfiguration<Domain.Cale
         builder.Property(c => c.ServerColor).HasColumnName("server_color").HasMaxLength(7);
         builder.Property(c => c.Color).HasColumnName("color").HasMaxLength(7);
 
-        // Como texto, para que la columna se lea igual que la API (design.md Decisión 2).
-        builder.Property(c => c.Scope)
-            .HasColumnName("scope")
-            .HasMaxLength(16)
-            .IsRequired()
-            .HasConversion(scope => CalendarScopes.ToText(scope), text => CalendarScopes.Parse(text) ?? CalendarScope.Personal);
+        // Borrar el ámbito deja el calendario sin ámbito (vista-hoy design.md D5).
+        builder.Property(c => c.AreaId)
+            .HasColumnName("area_id")
+            .HasConversion(areaId => areaId!.Value.Value, value => AreaId.CreateFromDatabase(value));
+
+        builder.HasOne<Area>()
+            .WithMany()
+            .HasForeignKey(c => c.AreaId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.Property(c => c.Enabled).HasColumnName("enabled").IsRequired();
         builder.Property(c => c.SyncToken).HasColumnName("sync_token").HasMaxLength(2048);
@@ -62,6 +65,8 @@ public sealed class CalendarConfiguration : IEntityTypeConfiguration<Domain.Cale
             .HasForeignKey(c => c.UserId)
             .HasPrincipalKey(c => c.Id)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(c => c.AreaId).HasDatabaseName("idx_calendars_area_id").HasFilter("area_id IS NOT NULL");
 
         builder.HasIndex(c => new { c.UserId, c.Href })
             .IsUnique()

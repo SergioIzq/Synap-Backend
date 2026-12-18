@@ -122,6 +122,14 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(t => t.CompletedAt).HasColumnName("completed_at");
         builder.Property(t => t.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
+        // Bandeja de entrada (bandeja-y-revision-semanal D1), por nombre como en notes; null = fuera.
+        builder.Property(t => t.InboxOrigin)
+            .HasColumnName("inbox_origin")
+            .HasConversion<string?>()
+            .HasMaxLength(20);
+
+        builder.HasIndex(t => t.AreaId).HasDatabaseName("idx_tasks_area_inbox").HasFilter("inbox_origin IS NOT NULL");
+
         builder.Ignore(t => t.ChecklistDone);
         builder.Ignore(t => t.Checklist);
 

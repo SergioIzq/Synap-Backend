@@ -76,6 +76,8 @@ public static class DependencyInjection
         services.AddScoped<IWorkTaskWriteRepository, Persistence.Data.Tasks.WorkTaskWriteRepository>();
         services.AddScoped<IWorkTaskReadRepository, Persistence.Data.Tasks.WorkTaskReadRepository>();
         services.AddScoped<IBriefingReadRepository, Persistence.Data.Briefing.BriefingReadRepository>();
+        services.AddScoped<IInboxReadRepository, Persistence.Data.Inbox.InboxReadRepository>();
+        services.AddScoped<IReviewReadRepository, Persistence.Data.Inbox.ReviewReadRepository>();
 
         // Built eagerly: a missing or too-short JWT_SECRET_KEY stops the API at startup with a
         // clear message instead of failing every login with a 500.
@@ -115,6 +117,10 @@ public static class DependencyInjection
         services.AddScoped<BriefingDeliveryService>();
         services.AddSingleton<WithheldBriefingRecorder>();
         services.AddHostedService<BriefingSweepHostedService>();
+
+        // La revisión semanal y su aviso, que va en el mismo barrido (bandeja-y-revision-semanal D5).
+        services.AddScoped<Synap.Application.Features.Inbox.ReviewReader>();
+        services.AddScoped<Synap.Application.Features.Inbox.WeeklyReviewReminderService>();
 
         // El calendario (calendar-integration design.md Decisión 1).
         services.AddSingleton<CalendarCredentialsProtector>();

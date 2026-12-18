@@ -60,6 +60,14 @@ public sealed class NoteConfiguration : IEntityTypeConfiguration<Note>
 
         builder.HasIndex(n => n.AreaId).HasDatabaseName("idx_notes_area_id").HasFilter("area_id IS NOT NULL");
 
+        // Bandeja de entrada (bandeja-y-revision-semanal D1): por nombre, como note_type; null = fuera.
+        builder.Property(n => n.InboxOrigin)
+            .HasColumnName("inbox_origin")
+            .HasConversion<string?>()
+            .HasMaxLength(20);
+
+        builder.HasIndex(n => n.UserId).HasDatabaseName("idx_notes_user_inbox").HasFilter("inbox_origin IS NOT NULL");
+
         builder.Property(n => n.LastViewedAt).HasColumnName("last_viewed_at");
         builder.Property(n => n.LastResurfacedAt).HasColumnName("last_resurfaced_at");
 

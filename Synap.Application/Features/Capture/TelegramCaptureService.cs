@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SergioIzq.Domain.Kernel.Interfaces;
 using Synap.Application.Features.Notes;
 using Synap.Application.Features.Reminders.Commands;
+using Synap.Application.Features.Tasks;
 using Synap.Application.Features.Users;
 using Synap.Domain;
 using Synap.Domain.Capture;
@@ -195,6 +196,7 @@ public sealed class TelegramCaptureService
                 var task = WorkTask.Create(writableArea, classification.Title, Description(text, classification.Title), null, null, classification.DueDate);
                 if (task.IsSuccess)
                 {
+                    task.Value.PutInInbox(InboxOrigin.Telegram);
                     await _tasks.CreateAsync(task.Value, cancellationToken);
                     await _unitOfWork.SaveChangesAsync(cancellationToken);
                     (kind, targetId, taskId) = (CaptureKind.Task, task.Value.Id.Value, task.Value.Id);
@@ -334,11 +336,16 @@ public sealed class TelegramCaptureService
             return;
         }
 
-        var title = Shorten(note.Title ?? note.Content, WorkTask.MaxTitleLength);
-        var task = WorkTask.Create(area.Value, title, Description(note.Content, title), null, null, null);
+        var task = NoteToTaskConversion.Build(note, area.Value);
         if (task.IsFailure)
         {
             return;
+        }
+
+        // Lo convertido desde el bot sigue en la bandeja si la nota lo estaba (specs/captura-telegram).
+        if (note.InboxOrigin is { } origin)
+        {
+            task.Value.PutInInbox(origin);
         }
 
         await _tasks.CreateAsync(task.Value, cancellationToken);
@@ -357,7 +364,7 @@ public sealed class TelegramCaptureService
         }
 
         var content = string.IsNullOrWhiteSpace(task.Description) ? task.Title : task.Description;
-        var note = await CreateNoteAsync(userId, NoteType.Text, task.Title, content, [], task.AreaId, cancellationToken);
+        var note = await CreateNoteAsync(userId, NoteType.Text, task.Title, content, [], task.AreaId, cancellationToken, task.InboxOrigin);
         await RelinkReminderAsync(userId, capture, note.Id, null, cancellationToken);
         _tasks.Delete(task);
         capture.Retarget(CaptureKind.Note, note.Id.Value);
@@ -461,7 +468,8 @@ public sealed class TelegramCaptureService
     }
 
     private async Task<Note> CreateNoteAsync(
-        Guid userId, NoteType type, string? title, string content, IReadOnlyList<string> tagNames, AreaId? areaId, CancellationToken cancellationToken)
+        Guid userId, NoteType type, string? title, string content, IReadOnlyList<string> tagNames, AreaId? areaId, CancellationToken cancellationToken,
+        InboxOrigin? inboxOrigin = InboxOrigin.Telegram)
     {
         // Etiquetas que no pasan la validación de la web se descartan en vez de perder la captura.
         var normalized = TagAssignment.Normalize(tagNames);
@@ -472,7 +480,7 @@ public sealed class TelegramCaptureService
         }
 
         return await NoteCreationSupport.CreateAndPersistAsync(
-            _notes, _unitOfWork, _backgroundJobQueue, userId, type, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), content, cancellationToken, tags, null, areaId);
+            _notes, _unitOfWork, _backgroundJobQueue, userId, type, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), content, cancellationToken, tags, null, areaId, inboxOrigin);
     }
 
     /// <summary>Un elemento del usuario no archivado, o null (specs/tareas «Una tarea pertenece a un elemento»).</summary>
@@ -515,15 +523,9 @@ public sealed class TelegramCaptureService
     private string? GroqKey(User owner)
         => owner.HasGroqApiKey && _secretProtector.TryUnprotect(owner.GroqApiKeyEncrypted!, out var key) ? key : null;
 
-    /// <summary>El mensaje entero como descripción, salvo que el título ya lo diga todo.</summary>
-    private static string? Description(string text, string title)
-        => string.Equals(text.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase) ? null : Shorten(text, WorkTask.MaxDescriptionLength);
+    private static string? Description(string text, string title) => NoteToTaskConversion.Description(text, title);
 
-    private static string Shorten(string text, int max)
-    {
-        var clean = text.Trim();
-        return clean.Length <= max ? clean : clean[..(max - 1)] + "…";
-    }
+    private static string Shorten(string text, int max) => NoteToTaskConversion.Shorten(text, max);
 
     private Task<bool> ReplyAsync(string chatId, string text, CancellationToken cancellationToken)
         => _telegram.SendAsync(new TelegramMessage(chatId, text), cancellationToken);

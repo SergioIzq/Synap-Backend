@@ -25,6 +25,17 @@ public sealed class UserWriteRepository : AbsWriteRepository<User, UserId>, IUse
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<User>> ListWeeklyReviewReminderCandidatesAsync(int limit, CancellationToken cancellationToken = default)
+    {
+        // Cubierto por el índice filtrado de weekly_review_reminder_enabled.
+        return await Context.Set<User>()
+            .AsTracking()
+            .Where(u => u.WeeklyReviewReminderEnabled)
+            .OrderBy(u => u.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task DeleteWithAllDataAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         // Raw SQL in a transaction: note_tags and note_embeddings go with their notes (ON DELETE

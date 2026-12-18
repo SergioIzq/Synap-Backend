@@ -21,10 +21,16 @@ internal static class NoteCreationSupport
         CancellationToken cancellationToken,
         IReadOnlyList<Tag>? tags = null,
         NoteStatus? status = null,
-        AreaId? areaId = null)
+        AreaId? areaId = null,
+        InboxOrigin? inboxOrigin = null)
     {
         var note = Note.Create(UserId.CreateFromDatabase(userId), type, title, content, status);
         note.SetArea(areaId);
+        if (inboxOrigin is { } origin)
+        {
+            note.PutInInbox(origin);
+        }
+
         foreach (var tag in tags ?? [])
         {
             note.AddTag(tag);

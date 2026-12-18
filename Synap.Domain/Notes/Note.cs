@@ -66,6 +66,12 @@ public sealed class Note : AbsEntity<NoteId>
     /// </summary>
     public AreaId? AreaId { get; private set; }
 
+    /// <summary>
+    /// Por dónde llegó la nota mientras sigue en la bandeja de entrada; null cuando está fuera
+    /// (specs/bandeja). Entrar o salir de la bandeja no mueve <see cref="UpdatedAt"/>.
+    /// </summary>
+    public InboxOrigin? InboxOrigin { get; private set; }
+
     public IReadOnlyCollection<Tag> Tags => _tags.AsReadOnly();
 
     /// <summary>
@@ -127,6 +133,10 @@ public sealed class Note : AbsEntity<NoteId>
     {
         LastResurfacedAt = DateTime.UtcNow;
     }
+
+    public void PutInInbox(InboxOrigin origin) => InboxOrigin = origin;
+
+    public void LeaveInbox() => InboxOrigin = null;
 
     public void AddTag(Tag tag)
     {

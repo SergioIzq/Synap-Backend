@@ -63,6 +63,9 @@ public sealed record TodayReminderDto(Guid Id, string Text, DateTime DueAt, stri
 
 public sealed record TodayResurfacedNoteDto(Guid Id, string? Title, string? Snippet, int DormantForDays, Guid AnchorId, string? AnchorTitle);
 
+/// <summary>Un hábito programado hoy (specs/vista-hoy, habitos design.md D4).</summary>
+public sealed record TodayHabitDto(Guid Id, string Name, string? Icon, string? Color, bool DoneToday, int CurrentStreak);
+
 public sealed record TodayView(
     DateOnly Date,
     Guid? AreaId,
@@ -72,7 +75,8 @@ public sealed record TodayView(
     TodaySection<TodayTaskDto> DueToday,
     TodaySection<TodayTaskDto> InProgress,
     TodaySection<TodayReminderDto> Reminders,
-    TodayResurfacedNoteDto? ResurfacedNote);
+    TodayResurfacedNoteDto? ResurfacedNote,
+    TodaySection<TodayHabitDto> Habits);
 
 public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayView>
 {
@@ -83,6 +87,7 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
     private readonly ICalendarReader _calendarReader;
     private readonly IBriefingReadRepository _briefingReadRepository;
     private readonly IDormantNotePicker _dormantNotePicker;
+    private readonly IHabitWriteRepository _habitRepository;
 
     public GetTodayQueryHandler(
         IUserContext userContext,
@@ -91,7 +96,8 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         IWorkTaskReadRepository taskReadRepository,
         ICalendarReader calendarReader,
         IBriefingReadRepository briefingReadRepository,
-        IDormantNotePicker dormantNotePicker)
+        IDormantNotePicker dormantNotePicker,
+        IHabitWriteRepository habitRepository)
     {
         _userContext = userContext;
         _userWriteRepository = userWriteRepository;
@@ -100,6 +106,7 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         _calendarReader = calendarReader;
         _briefingReadRepository = briefingReadRepository;
         _dormantNotePicker = dormantNotePicker;
+        _habitRepository = habitRepository;
     }
 
     public async Task<Result<TodayView>> Handle(GetTodayQuery request, CancellationToken cancellationToken)
@@ -132,8 +139,15 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
 
         var reminders = TodaySection<TodayReminderDto>.Of([]);
         TodayResurfacedNoteDto? resurfaced = null;
+        var habits = TodaySection<TodayHabitDto>.Of([]);
         if (request.AreaId is null)
         {
+            // Los hábitos no son de ningún ámbito: con filtro se omiten, como los recordatorios.
+            var active = await _habitRepository.ListByUserAsync(userId, archived: false, cancellationToken);
+            habits = TodaySection<TodayHabitDto>.Of([.. active.Where(h => h.IsScheduled(today)).Select(h => new TodayHabitDto(
+                h.Id.Value, h.Name, h.Icon, h.Color, h.IsChecked(today),
+                HabitStats.Compute(h.DaysOfWeek, h.CreatedOn, h.Checks.Select(c => c.Day), today).CurrentStreak))]);
+
             var due = await _briefingReadRepository.ListRemindersDueAsync(
                 userId, dayStartUtc, dayEndUtc, TodayLimits.ItemsPerSection, cancellationToken);
             reminders = new TodaySection<TodayReminderDto>(
@@ -156,7 +170,8 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
             TodaySection<TodayTaskDto>.Of(In(TodayTaskBucket.DueToday)),
             TodaySection<TodayTaskDto>.Of(In(TodayTaskBucket.InProgress)),
             reminders,
-            resurfaced));
+            resurfaced,
+            habits));
     }
 
     /// <summary>

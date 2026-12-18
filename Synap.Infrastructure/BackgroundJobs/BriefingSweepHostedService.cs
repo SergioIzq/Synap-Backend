@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Synap.Application.Features.Briefing;
+using Synap.Application.Features.Inbox;
 using Synap.Application.Features.Reminders;
 
 namespace Synap.Infrastructure.BackgroundJobs;
@@ -47,6 +48,7 @@ public sealed class BriefingSweepHostedService : BackgroundService
         {
             try
             {
+                await SweepWeeklyReviewAsync(stoppingToken);
                 await SweepAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -80,6 +82,32 @@ public sealed class BriefingSweepHostedService : BackgroundService
         if (sent > 0)
         {
             _logger.LogInformation("Briefings sent: {Count}", sent);
+        }
+    }
+
+    /// <summary>
+    /// El aviso de la revisión semanal va en el mismo tick pero en su propio ámbito y su propio
+    /// try: un fallo del briefing no lo corta, ni al revés (bandeja-y-revision-semanal D5).
+    /// </summary>
+    private async Task SweepWeeklyReviewAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var service = scope.ServiceProvider.GetRequiredService<WeeklyReviewReminderService>();
+            var sent = await service.SweepAsync(DateTime.UtcNow, stoppingToken);
+            if (sent > 0)
+            {
+                _logger.LogInformation("Avisos de revisión semanal enviados: {Count}", sent);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Falló el barrido del aviso semanal; se reintentará en el siguiente tick");
         }
     }
 }

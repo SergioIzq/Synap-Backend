@@ -71,6 +71,12 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
 
     public DateTime UpdatedAt { get; private set; }
 
+    /// <summary>
+    /// Por dónde llegó la tarea mientras sigue en la bandeja de entrada; null cuando está fuera
+    /// (specs/bandeja). La siguiente ocurrencia de una tarea que se repite nace fuera.
+    /// </summary>
+    public InboxOrigin? InboxOrigin { get; private set; }
+
     public IReadOnlyList<ChecklistItem> Checklist => _items.OrderBy(i => i.Position).ToList();
 
     public int ChecklistDone => _items.Count(i => i.Done);
@@ -195,6 +201,10 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         UpdatedAt = nowUtc;
         return Result.Success(outcome);
     }
+
+    public void PutInInbox(InboxOrigin origin) => InboxOrigin = origin;
+
+    public void LeaveInbox() => InboxOrigin = null;
 
     /// <summary>Que el destino sea del usuario y no esté archivado lo comprueba quien llama.</summary>
     public void MoveTo(AreaId areaId, DateTime nowUtc)

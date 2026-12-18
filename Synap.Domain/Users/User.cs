@@ -70,6 +70,17 @@ public sealed class User : AbsEntity<UserId>
     public int? BriefingHour { get; private set; }
     public DateOnly? BriefingLastResolvedOn { get; private set; }
 
+    // El aviso de la revisión semanal (bandeja-y-revision-semanal D5). Como el briefing, apagado
+    // hasta que se pide; la semana resuelta es el lunes de la última semana local en que el aviso
+    // se envió o se omitió porque la revisión ya estaba hecha.
+    public bool WeeklyReviewReminderEnabled { get; private set; }
+    public DayOfWeek? WeeklyReviewReminderDay { get; private set; }
+    public int? WeeklyReviewReminderHour { get; private set; }
+    public DateOnly? WeeklyReviewReminderLastResolvedWeek { get; private set; }
+
+    /// <summary>Cuándo completó el usuario su última revisión semanal (UTC); null si nunca.</summary>
+    public DateTime? WeeklyReviewLastCompletedAt { get; private set; }
+
     public static User Create(Email email, PasswordHash passwordHash)
         => new(UserId.Create(Guid.NewGuid()).Value, email, passwordHash);
 
@@ -216,6 +227,66 @@ public sealed class User : AbsEntity<UserId>
         var local = UserClock.ToLocal(nowUtc, Timezone);
         return local.Hour >= hour && BriefingLastResolvedOn != DateOnly.FromDateTime(local);
     }
+
+    /// <summary>
+    /// Activa el aviso semanal en un día y una hora local, o lo apaga. Como <see cref="SetBriefing"/>,
+    /// rechaza una hora fuera de 0-23 y apagarlo conserva el día y la hora elegidos.
+    /// </summary>
+    public bool SetWeeklyReviewReminder(bool enabled, DayOfWeek? day, int? hour)
+    {
+        if (!enabled)
+        {
+            WeeklyReviewReminderEnabled = false;
+            return true;
+        }
+
+        var chosenDay = day ?? WeeklyReviewReminderDay;
+        var chosenHour = hour ?? WeeklyReviewReminderHour;
+        if (chosenDay is not { } d || !Enum.IsDefined(d) || chosenHour is not { } h || h < 0 || h > 23)
+        {
+            return false;
+        }
+
+        WeeklyReviewReminderEnabled = true;
+        WeeklyReviewReminderDay = d;
+        WeeklyReviewReminderHour = h;
+        return true;
+    }
+
+    /// <summary>Registra que la revisión semanal se completó en <paramref name="nowUtc"/>.</summary>
+    public void CompleteWeeklyReview(DateTime nowUtc) => WeeklyReviewLastCompletedAt = nowUtc;
+
+    /// <summary>
+    /// Si toca resolver el aviso semanal: activado, hoy es el día elegido en la zona del usuario, ya
+    /// llegó la hora y esta semana local aún no se resolvió. Un día pasado no se recupera.
+    /// </summary>
+    public bool IsWeeklyReviewReminderDue(DateTime nowUtc)
+    {
+        if (!WeeklyReviewReminderEnabled || WeeklyReviewReminderDay is not { } day || WeeklyReviewReminderHour is not { } hour)
+        {
+            return false;
+        }
+
+        var local = UserClock.ToLocal(nowUtc, Timezone);
+        return local.DayOfWeek == day
+            && local.Hour >= hour
+            && WeeklyReviewReminderLastResolvedWeek != WeekStart(DateOnly.FromDateTime(local));
+    }
+
+    /// <summary>Si completó una revisión desde el lunes de su semana local actual.</summary>
+    public bool WeeklyReviewDoneThisWeek(DateTime nowUtc)
+        => WeeklyReviewLastCompletedAt is { } done
+            && DateOnly.FromDateTime(UserClock.ToLocal(done, Timezone)) >= WeekStart(DateOnly.FromDateTime(UserClock.ToLocal(nowUtc, Timezone)));
+
+    /// <summary>
+    /// Da por resuelta la semana local de <paramref name="nowUtc"/>: enviado o no hacía falta. Un
+    /// envío fallido no llega aquí, para reintentarlo en el siguiente barrido.
+    /// </summary>
+    public void MarkWeeklyReviewReminderResolved(DateTime nowUtc)
+        => WeeklyReviewReminderLastResolvedWeek = WeekStart(DateOnly.FromDateTime(UserClock.ToLocal(nowUtc, Timezone)));
+
+    /// <summary>El lunes de la semana (lunes a domingo) de <paramref name="date"/>.</summary>
+    public static DateOnly WeekStart(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
     /// <summary>Replaces any previous code - only the most recently issued one works.</summary>
     public void StartTelegramLink(string token, DateTime expiresAtUtc)

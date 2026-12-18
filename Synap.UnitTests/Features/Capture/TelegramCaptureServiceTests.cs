@@ -67,6 +67,7 @@ public class TelegramCaptureServiceTests
         Assert.Equal(Casa, task.AreaId.Value);
         Assert.Equal(new DateOnly(2026, 12, 11), task.DueDate);
         Assert.Equal("llamar al fontanero el viernes", task.Description);
+        Assert.Equal(InboxOrigin.Telegram, task.InboxOrigin);
         Assert.Empty(_notes.All);
         var reply = Assert.Single(_telegram.Sent);
         Assert.Contains("Tarea creada", reply.Text);
@@ -86,6 +87,7 @@ public class TelegramCaptureServiceTests
         Assert.Equal("Idea de colas", note.Title);
         Assert.Equal(Trabajo, note.AreaId!.Value.Value);
         Assert.Equal(["infra"], note.Tags.Select(t => t.Name));
+        Assert.Equal(InboxOrigin.Telegram, note.InboxOrigin);
         Assert.Contains(_telegram.Sent[0].Buttons, b => b.Label.Contains("Es una tarea"));
     }
 
@@ -95,6 +97,7 @@ public class TelegramCaptureServiceTests
         await SendAsync("https://ejemplo.com/articulo");
 
         Assert.Equal(NoteType.Bookmark, Assert.Single(_notes.All).Type);
+        Assert.Equal(InboxOrigin.Telegram, _notes.All[0].InboxOrigin);
         Assert.Equal(0, _ai.Calls);
         Assert.DoesNotContain(_telegram.Sent[0].Buttons, b => b.Label.Contains("Es una"));
     }
@@ -256,6 +259,7 @@ public class TelegramCaptureServiceTests
         Assert.Empty(_notes.All);
         var task = Assert.Single(_tasks.All);
         Assert.Equal(Trabajo, task.AreaId.Value);
+        Assert.Equal(InboxOrigin.Telegram, task.InboxOrigin);
         Assert.Equal(task.Id, _reminders.All[0].TaskId);
         Assert.Null(_reminders.All[0].NoteId);
         Assert.Contains("Tarea creada", _telegram.Edits[^1].Text);
@@ -272,6 +276,7 @@ public class TelegramCaptureServiceTests
         Assert.Empty(_tasks.All);
         var note = Assert.Single(_notes.All);
         Assert.Equal(Casa, note.AreaId!.Value.Value);
+        Assert.Equal(InboxOrigin.Telegram, note.InboxOrigin);
         Assert.Equal(CaptureKind.Note, _captures.All[0].Kind);
     }
 

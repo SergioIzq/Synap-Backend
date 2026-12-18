@@ -43,6 +43,7 @@ public sealed class GetSettingsQueryHandler : IQueryHandler<GetSettingsQuery, Se
             user.Email.Value,
             AiSettingsResponse.From(user, _aiOptions.DefaultGroqModel),
             BriefingSettingsResponse.From(user),
-            CalendarSettingsResponse.From(calendar)));
+            CalendarSettingsResponse.From(calendar),
+            WeeklyReviewSettingsResponse.From(user)));
     }
 }

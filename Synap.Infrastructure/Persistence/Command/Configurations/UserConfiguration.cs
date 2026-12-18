@@ -71,6 +71,14 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // turns it on - a filtered index keeps that question free on a deployment where no one has.
         builder.HasIndex(u => u.BriefingEnabled).HasFilter("briefing_enabled");
 
+        // Aviso de la revisión semanal (bandeja-y-revision-semanal D5), con el mismo índice filtrado.
+        builder.Property(u => u.WeeklyReviewReminderEnabled).HasColumnName("weekly_review_reminder_enabled").IsRequired().HasDefaultValue(false);
+        builder.Property(u => u.WeeklyReviewReminderDay).HasColumnName("weekly_review_reminder_day").HasConversion<short?>();
+        builder.Property(u => u.WeeklyReviewReminderHour).HasColumnName("weekly_review_reminder_hour");
+        builder.Property(u => u.WeeklyReviewReminderLastResolvedWeek).HasColumnName("weekly_review_reminder_last_resolved_week");
+        builder.Property(u => u.WeeklyReviewLastCompletedAt).HasColumnName("weekly_review_last_completed_at");
+        builder.HasIndex(u => u.WeeklyReviewReminderEnabled).HasFilter("weekly_review_reminder_enabled");
+
         builder.Property(u => u.FechaCreacion)
             .HasColumnName("created_at")
             .IsRequired()

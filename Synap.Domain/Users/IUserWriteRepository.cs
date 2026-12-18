@@ -24,4 +24,10 @@ public interface IUserWriteRepository : IWriteRepository<User, UserId>
     /// </summary>
     Task<IReadOnlyList<User>> ListBriefingCandidatesAsync(
         DateOnly maxLocalDate, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tracked, para el barrido del aviso semanal (bandeja-y-revision-semanal D5): los usuarios con
+    /// el aviso activado. Si les toca ahora lo decide <see cref="User.IsWeeklyReviewReminderDue"/>.
+    /// </summary>
+    Task<IReadOnlyList<User>> ListWeeklyReviewReminderCandidatesAsync(int limit, CancellationToken cancellationToken = default);
 }

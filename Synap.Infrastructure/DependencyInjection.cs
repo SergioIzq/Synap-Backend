@@ -10,6 +10,7 @@ using Synap.Infrastructure.Persistence.Command;
 using Synap.Infrastructure.Persistence.Data.Memory;
 using Synap.Infrastructure.Persistence.Data.Notes;
 using Synap.Infrastructure.Persistence.Data.Reminders;
+using Synap.Infrastructure.Persistence.Data.Habits;
 using Synap.Infrastructure.Persistence.Data.Tags;
 using Synap.Infrastructure.Persistence.Data.Users;
 using Synap.Infrastructure.Services.Ai;
@@ -67,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<ICalendarConnectionReadRepository, Persistence.Data.Calendar.CalendarConnectionReadRepository>();
 
         services.AddScoped<IReminderWriteRepository, ReminderWriteRepository>();
+        services.AddScoped<IHabitWriteRepository, HabitWriteRepository>();
         services.AddScoped<IReminderReadRepository, ReminderReadRepository>();
         services.AddScoped<ITaskReminderRepository, TaskReminderRepository>();
 
@@ -120,6 +122,7 @@ public static class DependencyInjection
 
         // La revisión semanal y su aviso, que va en el mismo barrido (bandeja-y-revision-semanal D5).
         services.AddScoped<Synap.Application.Features.Inbox.ReviewReader>();
+        services.AddScoped<Synap.Application.Features.Habits.HabitClock>();
         services.AddScoped<Synap.Application.Features.Inbox.WeeklyReviewReminderService>();
 
         // El calendario (calendar-integration design.md Decisión 1).

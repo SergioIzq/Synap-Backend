@@ -60,6 +60,11 @@ public class SettingsController : AbsController
     /// Sends the briefing now, without waiting for the chosen hour and without consuming the day's
     /// automatic one (specs/briefing "A briefing can be asked for at any moment").
     /// </summary>
+    /// <summary>El aviso de la revisión semanal: día de 0 (domingo) a 6 (sábado) y hora local.</summary>
+    [HttpPut("weekly-review")]
+    public async Task<IActionResult> SetWeeklyReview([FromBody] SetWeeklyReviewRequest request)
+        => await SendAndHandleAsync(new SetWeeklyReviewReminderCommand(request.Enabled, request.Day, request.Hour));
+
     [HttpPost("briefing/send")]
     public async Task<IActionResult> SendBriefingNow()
         => await SendAndHandleAsync(new SendBriefingNowCommand());
@@ -99,4 +104,6 @@ public class SettingsController : AbsController
 
     /// <summary>Hour is the local hour of the user's own day, 0-23; ignored when turning it off.</summary>
     public sealed record SetBriefingRequest(bool Enabled, int? Hour);
+
+    public sealed record SetWeeklyReviewRequest(bool Enabled, int? Day, int? Hour);
 }

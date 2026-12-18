@@ -29,6 +29,9 @@ internal sealed class FakeUserRepository : IUserWriteRepository
             .Take(limit)
             .ToList());
 
+    public Task<IReadOnlyList<User>> ListWeeklyReviewReminderCandidatesAsync(int limit, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<User>>(_users.Values.Where(u => u.WeeklyReviewReminderEnabled).Take(limit).ToList());
+
     void SergioIzq.Domain.Kernel.Interfaces.Repositories.IWriteRepository<User, UserId>.Add(User entity) => Add(entity);
 
     public Task CreateAsync(User entity, CancellationToken cancellationToken)

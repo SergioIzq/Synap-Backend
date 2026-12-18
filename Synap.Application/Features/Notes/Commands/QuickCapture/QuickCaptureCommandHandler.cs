@@ -39,7 +39,8 @@ public sealed class QuickCaptureCommandHandler : ICommandHandler<QuickCaptureCom
             type,
             title: null,
             request.Content,
-            cancellationToken);
+            cancellationToken,
+            inboxOrigin: InboxOrigin.Atajo);
 
         return Result.Success(note.Id.Value);
     }

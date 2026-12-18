@@ -440,6 +440,11 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("InboxOrigin")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("inbox_origin");
+
                     b.Property<DateTime?>("LastResurfacedAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("last_resurfaced_at");
@@ -481,6 +486,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasIndex("AreaId")
                         .HasDatabaseName("idx_notes_area_id")
                         .HasFilter("area_id IS NOT NULL");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("idx_notes_user_inbox")
+                        .HasFilter("inbox_origin IS NOT NULL");
 
                     b.HasIndex("UserId", "FechaCreacion")
                         .HasDatabaseName("idx_notes_user_created");
@@ -683,6 +692,28 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("timezone");
 
+                    b.Property<DateTime?>("WeeklyReviewLastCompletedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("weekly_review_last_completed_at");
+
+                    b.Property<short?>("WeeklyReviewReminderDay")
+                        .HasColumnType("smallint")
+                        .HasColumnName("weekly_review_reminder_day");
+
+                    b.Property<bool>("WeeklyReviewReminderEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("weekly_review_reminder_enabled");
+
+                    b.Property<int?>("WeeklyReviewReminderHour")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekly_review_reminder_hour");
+
+                    b.Property<DateOnly?>("WeeklyReviewReminderLastResolvedWeek")
+                        .HasColumnType("date")
+                        .HasColumnName("weekly_review_reminder_last_resolved_week");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ApiTokenHash");
@@ -698,6 +729,9 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasIndex("TelegramChatId");
 
                     b.HasIndex("TelegramLinkToken");
+
+                    b.HasIndex("WeeklyReviewReminderEnabled")
+                        .HasFilter("weekly_review_reminder_enabled");
 
                     b.ToTable("users", (string)null);
                 });
@@ -729,6 +763,11 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("InboxOrigin")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("inbox_origin");
+
                     b.Property<short>("Priority")
                         .HasColumnType("smallint")
                         .HasColumnName("priority");
@@ -753,6 +792,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("idx_tasks_area_inbox")
+                        .HasFilter("inbox_origin IS NOT NULL");
 
                     b.HasIndex("DueDate")
                         .HasDatabaseName("idx_tasks_due_date")

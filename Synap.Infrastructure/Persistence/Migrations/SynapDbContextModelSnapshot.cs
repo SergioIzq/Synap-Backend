@@ -387,6 +387,57 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("task_checklist_items", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.Habit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("color");
+
+                    b.Property<DateOnly>("CreatedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("created_on");
+
+                    b.Property<int>("DaysOfWeek")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_of_week");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("icon");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("idx_habits_user_id");
+
+                    b.ToTable("habits", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -884,6 +935,34 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.Habit", b =>
+                {
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Synap.Domain.HabitCheck", "Checks", b1 =>
+                        {
+                            b1.Property<Guid>("habit_id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateOnly>("Day")
+                                .HasColumnType("date")
+                                .HasColumnName("day");
+
+                            b1.HasKey("habit_id", "Day");
+
+                            b1.ToTable("habit_checks", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("habit_id");
+                        });
+
+                    b.Navigation("Checks");
                 });
 
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>

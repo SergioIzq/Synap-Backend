@@ -43,7 +43,13 @@ public sealed record TodayTaskDto(
     int ChecklistTotal,
     Guid RootAreaId,
     string RootAreaName,
-    string? Recurrence = null);
+    string? Recurrence = null,
+    int? EstimatedMinutes = null)
+{
+    public static TodayTaskDto From(TaskSummary task, Guid rootAreaId, string rootAreaName) => new(
+        task.Id, task.Title, task.Status, task.Priority, task.DueDate, task.AreaId, task.AreaName, task.AreaColor,
+        task.ChecklistDone, task.ChecklistTotal, rootAreaId, rootAreaName, task.Recurrence, task.EstimatedMinutes);
+}
 
 public sealed record TodayEventDto(
     string Title,
@@ -54,7 +60,12 @@ public sealed record TodayEventDto(
     string? CalendarName,
     string? CalendarColor,
     Guid? AreaId,
-    string? AreaName);
+    string? AreaName)
+{
+    public static TodayEventDto From(CalendarEvent e) => new(
+        e.Title, e.StartUtc, e.EndUtc, e.IsAllDay, e.Location,
+        e.Calendar?.Name, e.Calendar?.Color, e.Area?.Id, e.Area?.Name);
+}
 
 /// <summary>El estado de la copia de calendarios; null cuando no hay ninguno conectado.</summary>
 public sealed record TodayCalendarState(DateTime? LastSyncedAt, bool IsStale, bool NeedsReconnect);
@@ -133,7 +144,7 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         var today = LocalDate(nowUtc, user.Timezone);
 
         var tasks = await _taskReadRepository.ListForTodayAsync(userId, today, request.AreaId, cancellationToken);
-        List<TodayTaskDto> In(TodayTaskBucket bucket) => [.. tasks.Where(t => t.Bucket == bucket).Select(ToDto)];
+        List<TodayTaskDto> In(TodayTaskBucket bucket) => [.. tasks.Where(t => t.Bucket == bucket).Select(t => TodayTaskDto.From(t.Task, t.RootAreaId, t.RootAreaName))];
 
         var (events, calendar) = await EventsAsync(userId, dayStartUtc, dayEndUtc, request.AreaId, cancellationToken);
 
@@ -189,9 +200,7 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         }
 
         var ordered = all.OrderBy(e => e.IsAllDay ? 0 : 1).ThenBy(e => e.StartUtc)
-            .Select(e => new TodayEventDto(
-                e.Title, e.StartUtc, e.EndUtc, e.IsAllDay, e.Location,
-                e.Calendar?.Name, e.Calendar?.Color, e.Area?.Id, e.Area?.Name))
+            .Select(TodayEventDto.From)
             .ToList();
 
         return (TodaySection<TodayEventDto>.Of(ordered),
@@ -201,19 +210,4 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
     /// <summary>La fecha del día local del usuario en <paramref name="nowUtc"/>.</summary>
     internal static DateOnly LocalDate(DateTime nowUtc, string? timezone)
         => DateOnly.FromDateTime(UserClock.ToLocal(nowUtc, timezone));
-
-    private static TodayTaskDto ToDto(TodayTask item) => new(
-        item.Task.Id,
-        item.Task.Title,
-        item.Task.Status,
-        item.Task.Priority,
-        item.Task.DueDate,
-        item.Task.AreaId,
-        item.Task.AreaName,
-        item.Task.AreaColor,
-        item.Task.ChecklistDone,
-        item.Task.ChecklistTotal,
-        item.RootAreaId,
-        item.RootAreaName,
-        item.Task.Recurrence);
 }

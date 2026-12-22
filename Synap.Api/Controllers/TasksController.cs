@@ -35,7 +35,7 @@ public class TasksController : AbsController
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateTaskRequest request)
         => await SendAndHandleAsync(new CreateTaskCommand(
-            request.AreaId, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist, request.Recurrence));
+            request.AreaId, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist, request.Recurrence, request.EstimatedMinutes));
 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
@@ -44,7 +44,7 @@ public class TasksController : AbsController
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateTaskRequest request)
         => await SendAndHandleAsync(new UpdateTaskCommand(
-            id, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Recurrence));
+            id, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Recurrence, request.EstimatedMinutes));
 
     [HttpPatch("{id:guid}/status")]
     public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] StatusRequest request)
@@ -98,7 +98,8 @@ public class TasksController : AbsController
         string? Priority = null,
         DateOnly? DueDate = null,
         IReadOnlyList<string>? Checklist = null,
-        string? Recurrence = null);
+        string? Recurrence = null,
+        int? EstimatedMinutes = null);
 
     public sealed record UpdateTaskRequest(
         string? Title,
@@ -106,7 +107,8 @@ public class TasksController : AbsController
         string? Status = null,
         string? Priority = null,
         DateOnly? DueDate = null,
-        string? Recurrence = null);
+        string? Recurrence = null,
+        int? EstimatedMinutes = null);
 
     public sealed record StatusRequest(string? Status);
 

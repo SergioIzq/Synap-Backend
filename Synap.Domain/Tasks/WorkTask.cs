@@ -20,6 +20,11 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     public const int MaxDescriptionLength = 10_000;
     public const int MaxChecklistItems = 100;
 
+    /// <summary>Los límites de la duración estimada, los mismos que los de un bloque de tiempo.</summary>
+    public const int MinEstimatedMinutes = 15;
+    public const int MaxEstimatedMinutes = 12 * 60;
+    public const int EstimateStepMinutes = 15;
+
     public static readonly Error NotFound = Error.NotFound("Tarea no encontrada.");
     public static readonly Error EmptyTitle = Error.Validation("El título de la tarea no puede estar vacío.");
     public static readonly Error TitleTooLong = Error.Validation($"El título de la tarea no puede superar los {MaxTitleLength} caracteres.");
@@ -28,6 +33,8 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         $"El estado de la tarea debe ser uno de: {string.Join(", ", WorkTaskWire.StatusValues)}.");
     public static readonly Error InvalidPriority = Error.Validation(
         $"La prioridad de la tarea debe ser una de: {string.Join(", ", WorkTaskWire.PriorityValues)}.");
+    public static readonly Error InvalidEstimate = Error.Validation(
+        "La duración estimada tiene que ir de 15 minutos a 12 horas, en múltiplos de 15 minutos.");
     public static readonly Error ChecklistFull = Error.Validation($"Una checklist puede tener como mucho {MaxChecklistItems} ítems.");
     public static readonly Error ItemNotFound = Error.NotFound("Ítem de la checklist no encontrado.");
     public static readonly Error InvalidOrder = Error.Validation("El nuevo orden tiene que incluir exactamente todos los ítems de la checklist.");
@@ -66,6 +73,12 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// </summary>
     public Recurrence? Recurrence { get; private set; }
 
+    /// <summary>
+    /// Cuánto cree el usuario que le llevará (specs/tareas «Una tarea puede tener una duración
+    /// estimada»); null si no la ha estimado.
+    /// </summary>
+    public int? EstimatedMinutes { get; private set; }
+
     /// <summary>Cuándo pasó a «hecha»; null mientras no lo esté.</summary>
     public DateTime? CompletedAt { get; private set; }
 
@@ -93,7 +106,7 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// </summary>
     public static Result<WorkTask> Create(
         AreaId areaId, string? title, string? description, string? status, string? priority, DateOnly? dueDate,
-        IReadOnlyList<string>? checklist = null, string? recurrence = null)
+        IReadOnlyList<string>? checklist = null, string? recurrence = null, int? estimatedMinutes = null)
     {
         var fields = Validate(title, description, status, priority);
         if (fields.IsFailure)
@@ -112,6 +125,11 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
             return Result.Failure<WorkTask>(RecurrenceNeedsDueDate);
         }
 
+        if (!IsValidEstimate(estimatedMinutes))
+        {
+            return Result.Failure<WorkTask>(InvalidEstimate);
+        }
+
         // El límite se comprueba antes de construir ningún ítem.
         if (checklist is { Count: > MaxChecklistItems })
         {
@@ -124,6 +142,7 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
             parsedStatus ?? WorkTaskStatus.Todo, parsedPriority ?? WorkTaskPriority.Medium, dueDate)
         {
             Recurrence = parsedRecurrence.Value,
+            EstimatedMinutes = estimatedMinutes,
         };
 
         foreach (var text in checklist ?? [])
@@ -144,11 +163,12 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
     /// acaba de pasar a «hecha», que es cuando hay que cancelar sus recordatorios (design.md D5), y
     /// la siguiente ocurrencia si se repetía (tareas-recurrentes D3).
     /// Quitar la fecha límite quita también la repetición que ya tenía; pedir una repetición nueva
-    /// sin fecha se rechaza. <paramref name="today"/> es el día local del usuario.
+    /// sin fecha se rechaza. <paramref name="today"/> es el día local del usuario. Sin
+    /// <paramref name="estimatedMinutes"/>, la tarea queda sin duración estimada.
     /// </summary>
     public Result<TaskStatusOutcome> Edit(
         string? title, string? description, string? status, string? priority, DateOnly? dueDate, string? recurrence,
-        DateTime nowUtc, DateOnly today)
+        DateTime nowUtc, DateOnly today, int? estimatedMinutes = null)
     {
         var fields = Validate(title, description, status, priority);
         if (fields.IsFailure)
@@ -160,6 +180,11 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         if (parsedRecurrence.IsFailure)
         {
             return Result.Failure<TaskStatusOutcome>(parsedRecurrence.Error);
+        }
+
+        if (!IsValidEstimate(estimatedMinutes))
+        {
+            return Result.Failure<TaskStatusOutcome>(InvalidEstimate);
         }
 
         var newRecurrence = parsedRecurrence.Value;
@@ -181,6 +206,7 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         Priority = parsedPriority ?? WorkTaskPriority.Medium;
         DueDate = dueDate;
         Recurrence = newRecurrence;
+        EstimatedMinutes = estimatedMinutes;
         var outcome = ApplyStatusAndRepeat(parsedStatus ?? WorkTaskStatus.Todo, nowUtc, today);
         UpdatedAt = nowUtc;
         return Result.Success(outcome);
@@ -312,6 +338,7 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
             recurrence.NextOnOrAfter(due, today))
         {
             Recurrence = recurrence,
+            EstimatedMinutes = EstimatedMinutes,
         };
 
         foreach (var item in Checklist)
@@ -323,6 +350,9 @@ public sealed class WorkTask : AbsEntity<WorkTaskId>
         Recurrence = null;
         return new TaskStatusOutcome(true, next);
     }
+
+    private static bool IsValidEstimate(int? minutes)
+        => minutes is null || (minutes is >= MinEstimatedMinutes and <= MaxEstimatedMinutes && minutes % EstimateStepMinutes == 0);
 
     /// <summary>Devuelve true solo en la transición a «hecha».</summary>
     private bool ApplyStatus(WorkTaskStatus status, DateTime nowUtc)

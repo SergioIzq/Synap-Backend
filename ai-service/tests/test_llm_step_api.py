@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.llm.factory import get_llm_provider
 from app.llm.provider import (
+    CallInfo,
+    DailyLimits,
     LlmInvalidCredentialsError,
     LlmProvider,
     LlmProviderUnavailableError,
@@ -14,6 +16,7 @@ from app.llm.provider import (
     LlmToolCallFailedError,
     LlmToolsUnsupportedError,
     StepResult,
+    TokenUsage,
     ToolCall,
 )
 from main import app
@@ -89,7 +92,7 @@ def test_step_returns_text_and_uses_chosen_model(use):
 
     body = TestClient(app).post("/internal/llm/step", json={**BODY, "tools": None, "groq_model": "m2"}, headers=HEADERS).json()
 
-    assert body == {"status": "ok", "text": "Hecho.", "tool_calls": []}
+    assert {k: v for k, v in body.items() if v is not None} == {"status": "ok", "text": "Hecho.", "tool_calls": []}
     assert provider.calls[0][1] is None
     assert provider.calls[0][3] == "m2"
 
@@ -131,3 +134,19 @@ def test_a_step_without_tools_works_with_any_model(use, monkeypatch):
 
     assert body["text"] == "Respuesta final."
     assert len(provider.calls) == 1
+
+
+def test_a_step_returns_usage_limits_and_when_to_retry(use):
+    use(StepProvider(StepResult(text="Hola", call=CallInfo(TokenUsage(100, 20, 5), DailyLimits(1000, 987, 180.0)))))
+    body = TestClient(app).post("/internal/llm/step", json=BODY, headers=HEADERS).json()
+
+    assert body["usage"] == {"input_tokens": 100, "cached_tokens": 20, "output_tokens": 5}
+    assert body["limits"] == {"requests_total": 1000, "requests_remaining": 987, "reset_seconds": 180.0}
+    assert body["retry_after"] is None
+
+    error = LlmRateLimitedError("x")
+    error.call = CallInfo(retry_after=4.0)
+    use(StepProvider(error=error))
+    body = TestClient(app).post("/internal/llm/step", json=BODY, headers=HEADERS).json()
+
+    assert (body["status"], body["retry_after"]) == ("rate_limited", 4.0)

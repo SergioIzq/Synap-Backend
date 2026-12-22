@@ -25,6 +25,7 @@ public class SettingsHandlersTests
     private readonly FakeUnitOfWork _unitOfWork = new();
     private readonly FakeSecretProtector _protector = new();
     private readonly FakeAiServiceClient _ai = new();
+    private readonly FakeAiUsageRepository _aiUsage = new();
     private readonly IOptions<AiOptions> _options = Options.Create(new AiOptions { DefaultGroqModel = "default-model" });
     private readonly User _user = UserGroqSettingsTests.NewUser();
     private readonly FakeUserContext _context;
@@ -65,7 +66,7 @@ public class SettingsHandlersTests
 
     // ---- SaveGroqApiKey ----
 
-    private SaveGroqApiKeyCommandHandler SaveHandler() => new(_users, _unitOfWork, _context, _protector, _ai, _options);
+    private SaveGroqApiKeyCommandHandler SaveHandler() => new(_users, _unitOfWork, _context, _protector, _ai, _aiUsage, _options);
 
     [Fact]
     public async Task SaveGroqApiKey_valid_key_is_validated_encrypted_and_stored()
@@ -141,11 +142,12 @@ public class SettingsHandlersTests
     {
         GiveUserKey();
 
-        var result = await new DeleteGroqApiKeyCommandHandler(_users, _unitOfWork, _context, _options).Handle(new DeleteGroqApiKeyCommand(), default);
+        var result = await new DeleteGroqApiKeyCommandHandler(_users, _unitOfWork, _context, _aiUsage, _options).Handle(new DeleteGroqApiKeyCommand(), default);
 
         Assert.False(result.Value.HasGroqKey);
         Assert.False(_user.HasGroqApiKey);
         Assert.Equal(1, _unitOfWork.SaveCalls);
+        Assert.Equal([_user.Id.Value], _aiUsage.Cleared);
     }
 
     [Fact]
@@ -269,7 +271,8 @@ public class SettingsHandlersTests
             new CreateNoteCommandHandler(notes, new Assistant.FakeTagRepository(), _unitOfWork, _context, new Assistant.NoopJobQueue()),
             new AddTagCommandHandler(notes, new Assistant.FakeTagRepository(), _unitOfWork, _context),
             new AddMemoryEntryCommandHandler(memory, _unitOfWork, _context));
-        return new(_ai, _context, _users, _protector, notes, memory, new AssistantAgent(_ai, sender, new Assistant.NotesView(notes), new Briefing.FakeCalendarReader(), new Journal.FakeJournalRepository(), NullLogger<AssistantAgent>.Instance));
+        return new(_ai, _context, _users, _protector, notes, memory, new AssistantAgent(_ai, sender, new Assistant.NotesView(notes), new Briefing.FakeCalendarReader(), new Journal.FakeJournalRepository(), NullLogger<AssistantAgent>.Instance),
+            new AiUsageRecorder(_aiUsage, _options, NullLogger<AiUsageRecorder>.Instance));
     }
 
     [Fact]

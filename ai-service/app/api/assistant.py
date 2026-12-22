@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.call_info import CallFields, call_fields
 from app.core.config import settings
 from app.core.security import verify_internal_api_key
 from app.embeddings import repository
@@ -13,6 +14,7 @@ from app.llm.factory import get_llm_provider
 from app.llm.provider import (
     ActionsUnavailable,
     AnswerScope,
+    CallInfo,
     HistoryTurn,
     LlmInvalidCredentialsError,
     LlmProvider,
@@ -99,7 +101,7 @@ class AnswerSource(BaseModel):
     title: str
 
 
-class AskResponse(BaseModel):
+class AskResponse(CallFields):
     answer: str
     # Kept alongside `sources` for clients deployed before mobile-and-ux-polish.
     source_note_ids: list[str]
@@ -111,8 +113,10 @@ class AskResponse(BaseModel):
     scope: dict | None = None
 
 
-def _failed(message: str, status: AnswerStatus) -> AskResponse:
-    return AskResponse(answer=message, source_note_ids=[], sources=[], grounded=False, status=status)
+def _failed(message: str, status: AnswerStatus, call: CallInfo = CallInfo()) -> AskResponse:
+    return AskResponse(
+        answer=message, source_note_ids=[], sources=[], grounded=False, status=status, **call_fields(call)
+    )
 
 
 def _source_title(match: dict) -> str:
@@ -214,17 +218,18 @@ async def _generate(
         answer = await provider.generate_answer(request.question, context, request.groq_api_key, model, **extra)
     except LlmInvalidCredentialsError:
         return _failed(INVALID_KEY_MESSAGE, "invalid_key")
-    except LlmRateLimitedError:
-        return _failed(RATE_LIMITED_MESSAGE, "rate_limited")
+    except LlmRateLimitedError as error:
+        return _failed(RATE_LIMITED_MESSAGE, "rate_limited", error.call)
     except LlmProviderUnavailableError:
         return _failed(UNAVAILABLE_MESSAGE, "unavailable")
 
     response = AskResponse(
-        answer=answer,
+        answer=answer.text,
         source_note_ids=[str(m["id"]) for m in sources],
         sources=[AnswerSource(id=str(m["id"]), title=_source_title(m)) for m in sources],
         grounded=bool(sources),
         status="ok",
+        **call_fields(answer.call),
     )
     if scope is not None:
         response.partial_context = notes.partial if notes else False

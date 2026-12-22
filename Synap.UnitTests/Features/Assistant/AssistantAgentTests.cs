@@ -658,6 +658,170 @@ public class AssistantAgentClaimGuardTests
     private bool Classified(int step)
         => _ai.StepCalls[step].Messages[0].Content == AgentClaimGuard.ClassifierInstructions;
 
+    // ---- optimizar-asistente 1.2: solo se comprueba lo que parece anunciar algo no hecho ----
+
+    [Theory]
+    [InlineData("hola", "¡Hola! ¿En qué te ayudo?")]
+    [InlineData("¿qué tal?", "Muy bien, gracias.")]
+    public async Task A_greeting_costs_one_request(string question, string answer)
+    {
+        Script(Text(answer));
+
+        var outcome = await AskAsync(question);
+
+        Assert.Single(_ai.StepCalls);
+        Assert.Equal(1, outcome.Steps);
+        Assert.Equal(answer, outcome.Answer!.Answer);
+    }
+
+    [Fact]
+    public async Task A_question_with_one_search_costs_two_requests()
+    {
+        Script(Calls(Call("search_notes", new { query = "docker" })), Text("Según tus notas, los volúmenes persisten."));
+
+        var outcome = await AskAsync("¿Qué tengo apuntado sobre Docker?");
+
+        Assert.Equal(2, _ai.StepCalls.Count);
+        Assert.Equal("Según tus notas, los volúmenes persisten.", outcome.Answer!.Answer);
+    }
+
+    [Theory]
+    [InlineData("get_calendar_events")]
+    [InlineData("read_journal")]
+    public async Task Reading_does_not_excuse_a_false_reminder(string tool)
+    {
+        _calendar.Returns();
+        Script(
+            Calls(Call(tool, new { range = "hoy" })),
+            Text("Tienes dentista. Te he puesto un recordatorio."),
+            Text("YES"),
+            Text("Hecho, recordatorio puesto."));
+
+        var outcome = await AskAsync("¿qué tengo hoy?");
+
+        Assert.True(Classified(2));
+        Assert.Contains(outcome.Answer!.Actions, a => a.Type is AssistantActionType.CalendarRead or AssistantActionType.JournalRead);
+        Assert.Equal(AgentClaimGuard.CouldNotDoItMessage, outcome.Answer.Answer);
+    }
+
+    [Fact]
+    public async Task An_action_done_does_not_excuse_another_one_that_was_not()
+    {
+        Script(
+            Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })),
+            Text("He creado la nota y te aviso mañana."),
+            Text("YES"),
+            Text("Ya está puesto."));
+
+        var outcome = await AskAsync("apunta sacar la basura y recuérdamelo mañana");
+
+        // Al clasificador se le dice qué se ha hecho, y al reintento, que no lo repita.
+        Assert.Contains("note created", _ai.StepCalls[2].Messages[1].Content);
+        Assert.Contains("Do not repeat", _ai.StepCalls[3].Messages[^1].Content);
+        Assert.Equal(AssistantActionType.NoteCreated, Assert.Single(outcome.Answer!.Actions).Type);
+        Assert.StartsWith("Solo he podido hacer una parte: crear una nota.", outcome.Answer.Answer);
+        Assert.DoesNotContain("mañana", outcome.Answer.Answer);
+    }
+
+    [Fact]
+    public async Task The_retry_that_does_a_different_action_does_not_make_the_claim_true()
+    {
+        Script(Text(Claim), Text("YES"), Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })));
+
+        var outcome = await AskAsync();
+
+        Assert.StartsWith("Solo he podido hacer una parte: crear una nota.", outcome.Answer!.Answer);
+    }
+
+    // ---- optimizar-asistente 1.3: sin peticiones para comprobar, se aclara ----
+
+    [Fact]
+    public async Task On_the_last_request_a_claim_is_clarified()
+    {
+        Script(
+            Calls(Call("search_notes", new { query = "a" })),
+            Calls(Call("search_notes", new { query = "b" })),
+            Calls(Call("search_notes", new { query = "c" })),
+            Text("He creado la nota."));
+
+        var outcome = await AskAsync("busca y apunta");
+
+        Assert.Equal(AssistantAgent.MaxSteps, _ai.StepCalls.Count);
+        Assert.Equal("He creado la nota.\n\nAclaración: no he creado ni guardado nada.", outcome.Answer!.Answer);
+    }
+
+    [Fact]
+    public async Task On_the_last_request_the_clarification_says_what_was_done()
+    {
+        Script(
+            Calls(Call("search_notes", new { query = "a" })),
+            Calls(Call("search_notes", new { query = "b" })),
+            Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })),
+            Text("He creado la nota y te avisaré mañana."));
+
+        var outcome = await AskAsync("busca, apunta y recuérdamelo");
+
+        Assert.EndsWith("Aclaración: lo único que he hecho es crear una nota.", outcome.Answer!.Answer);
+    }
+
+    [Fact]
+    public async Task On_the_last_request_an_answer_without_claims_is_left_alone()
+    {
+        Script(
+            Calls(Call("search_notes", new { query = "a" })),
+            Calls(Call("search_notes", new { query = "b" })),
+            Calls(Call("search_notes", new { query = "c" })),
+            Text("No he encontrado nada."));
+
+        var outcome = await AskAsync("busca y apunta");
+
+        Assert.Equal("No he encontrado nada.", outcome.Answer!.Answer);
+    }
+
+    [Fact]
+    public async Task A_failed_check_after_an_action_says_what_was_done()
+    {
+        Script(
+            Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })),
+            Text("He creado la nota y te aviso mañana."),
+            Text("quizá"));
+
+        var outcome = await AskAsync();
+
+        Assert.EndsWith("Aclaración: lo único que he hecho es crear una nota.", outcome.Answer!.Answer);
+    }
+
+    // ---- optimizar-asistente 1.6: el límite de uso ----
+
+    private static AgentStepResult Limited(TimeSpan wait)
+        => AgentStepResult.Failed(AgentStepStatus.RateLimited) with { Call = new LlmCallInfo(RetryAfter: wait) };
+
+    [Fact]
+    public async Task A_request_repeated_after_the_limit_does_not_count_nor_repeat_the_action()
+    {
+        Script(
+            Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })),
+            Limited(TimeSpan.FromMilliseconds(20)),
+            Text("Apuntado."));
+
+        var outcome = await AskAsync("apunta sacar la basura");
+
+        Assert.Equal(2, outcome.Steps);
+        Assert.Equal("Apuntado.", outcome.Answer!.Answer);
+        Assert.Single(_notes.All);
+    }
+
+    [Fact]
+    public async Task A_long_limit_says_when_to_try_again()
+    {
+        Script(Limited(TimeSpan.FromMinutes(40)));
+
+        var outcome = await AskAsync();
+
+        Assert.Equal(AssistantAnswerStatus.RateLimited, outcome.Answer!.Status);
+        Assert.Contains("unos 40 minutos", outcome.Answer.Answer);
+    }
+
     // ---- Task 5.1: the classification, and only when nothing was performed ----
 
     [Fact]
@@ -683,7 +847,7 @@ public class AssistantAgentClaimGuardTests
             Calls(Call("create_note", new { title = "Basura", content = "Sacar la basura" })),
             Text("Apuntado."));
 
-        var outcome = await AskAsync();
+        var outcome = await AskAsync("apunta sacar la basura");
 
         Assert.Equal(2, _ai.StepCalls.Count);
         Assert.Equal("Apuntado.", outcome.Answer!.Answer);
@@ -701,13 +865,13 @@ public class AssistantAgentClaimGuardTests
     }
 
     [Fact]
-    public async Task A_classification_that_could_not_be_made_leaves_the_answer_alone()
+    public async Task A_classification_that_could_not_be_made_adds_that_nothing_was_done()
     {
         Script(Text(Claim), AgentStepResult.Failed(AgentStepStatus.RateLimited));
 
         var outcome = await AskAsync();
 
-        Assert.Equal(Claim, outcome.Answer!.Answer);
+        Assert.Equal($"{Claim}\n\nAclaración: no he creado ni guardado nada.", outcome.Answer!.Answer);
         Assert.Equal(AssistantAnswerStatus.Ok, outcome.Answer.Status);
     }
 
@@ -719,7 +883,7 @@ public class AssistantAgentClaimGuardTests
         Script(
             Text(Claim),
             Text("YES"),
-            Calls(Call("set_reminder", new { text = "sacar la basura", when = "hoy a las 20:20" })));
+            Calls(Call("set_reminder", new { text = "sacar la basura", when = "mañana a las 20:20" })));
 
         var outcome = await AskAsync();
 

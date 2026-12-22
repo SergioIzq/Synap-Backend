@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IHabitWriteRepository, HabitWriteRepository>();
         services.AddScoped<IGoalRepository, Persistence.Data.Goals.GoalRepository>();
         services.AddScoped<IJournalRepository, Persistence.Data.Journal.JournalRepository>();
+        services.AddScoped<IAiUsageRepository, Persistence.Data.Assistant.AiUsageRepository>();
         services.AddScoped<ITaskTemplateRepository, Persistence.Data.Tasks.TaskTemplateRepository>();
         services.AddScoped<IReminderReadRepository, ReminderReadRepository>();
         services.AddScoped<ITaskReminderRepository, TaskReminderRepository>();

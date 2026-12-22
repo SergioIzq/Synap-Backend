@@ -44,7 +44,7 @@ public class GroqKeyIsolationTests
         await using (var context = _fixture.CreateContext())
         {
             var save = new SaveGroqApiKeyCommandHandler(
-                new UserWriteRepository(context), new ContextUnitOfWork(context), new StaticUserContext(userA), _protector, ai, _options);
+                new UserWriteRepository(context), new ContextUnitOfWork(context), new StaticUserContext(userA), _protector, ai, new Synap.Infrastructure.Persistence.Data.Assistant.AiUsageRepository(context), _options);
 
             var saved = await save.Handle(new SaveGroqApiKeyCommand(UserAKey), default);
             Assert.True(saved.IsSuccess);
@@ -130,7 +130,10 @@ public class GroqKeyIsolationTests
             _protector,
             new NoteWriteRepository(context),
             new MemoryEntryReadRepository(context),
-            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), new Synap.Infrastructure.Persistence.Data.Journal.JournalRepository(context), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance));
+            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), new Synap.Infrastructure.Persistence.Data.Journal.JournalRepository(context), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance),
+            new AiUsageRecorder(
+                new Synap.Infrastructure.Persistence.Data.Assistant.AiUsageRepository(context), _options,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<AiUsageRecorder>.Instance));
 
     private sealed class UnusedSender : MediatR.ISender
     {

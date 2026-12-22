@@ -99,6 +99,40 @@ public class AiServiceClientTests
         Assert.Empty(answer.Sources);
     }
 
+    // ---- optimizar-asistente 1.4: consumo, límites y espera ----
+
+    [Fact]
+    public async Task Usage_limits_and_retry_after_are_read_from_both_calls()
+    {
+        const string call = """
+            "usage": {"input_tokens": 100, "cached_tokens": 20, "output_tokens": 5}, "limits": {"requests_total": 1000, "requests_remaining": 987, "reset_seconds": 180}, "retry_after": 4.5
+            """;
+
+        var step = await CreateClient(FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, $$"""{"status": "rate_limited", {{call}}}"""))
+            .StepAsync([AgentMessage.User("hola")], null, "gsk_user_key", null);
+        var ask = await CreateClient(FakeHttpMessageHandler.ReturningJson(
+                HttpStatusCode.OK, $$"""{"answer": "a", "source_note_ids": [], "grounded": true, "status": "ok", {{call}}}"""))
+            .AskAsync(Guid.NewGuid(), "question", "gsk_user_key", null);
+
+        foreach (var info in new[] { step.Call!, ask.Call! })
+        {
+            Assert.Equal(new LlmTokens(100, 20, 5), info.Usage);
+            Assert.Equal((1000, 987), (info.Limits!.Total, info.Limits.Remaining));
+            Assert.Equal(TimeSpan.FromSeconds(180), info.Limits.ResetsAt - info.Limits.SeenAt);
+            Assert.Equal(TimeSpan.FromSeconds(4.5), info.RetryAfter);
+        }
+    }
+
+    [Fact]
+    public async Task An_older_ai_service_that_says_nothing_about_usage_still_answers()
+    {
+        var step = await CreateClient(FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, """{"status": "ok", "text": "Hola"}"""))
+            .StepAsync([AgentMessage.User("hola")], null, "gsk_user_key", null);
+
+        Assert.Equal((AgentStepStatus.Ok, "Hola"), (step.Status, step.Text));
+        Assert.Equal(new LlmCallInfo(), step.Call);
+    }
+
     [Fact]
     public async Task AskAsync_forwards_the_users_own_key_and_model()
     {

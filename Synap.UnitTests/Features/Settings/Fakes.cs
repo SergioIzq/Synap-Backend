@@ -98,10 +98,42 @@ internal sealed class FakeSecretProtector : ISecretProtector
     }
 }
 
+internal sealed class FakeAiUsageRepository : IAiUsageRepository
+{
+    public List<(Guid UserId, DateOnly Day, string Model, AiUsageDelta Delta)> Added { get; } = [];
+    public List<Guid> Cleared { get; } = [];
+    public bool Fails { get; set; }
+
+    public Task AddAsync(Guid userId, DateOnly day, string model, AiUsageDelta delta, CancellationToken cancellationToken = default)
+    {
+        if (Fails)
+        {
+            throw new InvalidOperationException("sin base de datos");
+        }
+
+        Added.Add((userId, day, model, delta));
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<AiModelUsage>> ListAsync(Guid userId, DateOnly day, DateTime nowUtc, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<AiModelUsage>>(
+            [.. Added.Where(a => a.UserId == userId && a.Day == day)
+                .Select(a => new AiModelUsage(a.Model, a.Delta.Requests, a.Delta.InputTokens, a.Delta.CachedTokens, a.Delta.OutputTokens, a.Delta.Limit))]);
+
+    public Task ClearLimitsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        Cleared.Add(userId);
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class FakeAiServiceClient : IAiServiceClient
 {
     public LlmModelsResult ModelsResult { get; set; } = new(LlmKeyStatus.Ok, [new LlmModel("model-a", true), new LlmModel("model-b", false)]);
     public AssistantAnswer Answer { get; set; } = new("respuesta", [], true, AssistantAnswerStatus.Ok);
+
+    /// <summary>Respuestas preparadas para <see cref="AskAsync"/>, en orden; después, <see cref="Answer"/>.</summary>
+    public Queue<AssistantAnswer> Answers { get; } = new();
 
     public List<string> ListModelsKeys { get; } = [];
     public List<(Guid UserId, string Key, string? Model)> AskCalls { get; } = [];
@@ -137,7 +169,7 @@ internal sealed class FakeAiServiceClient : IAiServiceClient
         AskScopes.Add((scope, history));
         AskMemories.Add(memory);
         AskActionsUnavailable.Add(actionsUnavailable);
-        return Task.FromResult(Answer);
+        return Task.FromResult(Answers.Count > 0 ? Answers.Dequeue() : Answer);
     }
 
     public Task<AgentStepResult> StepAsync(

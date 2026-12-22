@@ -82,6 +82,14 @@ public sealed record AssistantAction(
 
     /// <summary>Reminders only: the stored recurrence string, null for a one-off.</summary>
     public string? Recurrence { get; init; }
+
+    /// <summary>Solo en una tarea creada: su identificador, para enlazar a su detalle.</summary>
+    public Guid? TaskId { get; init; }
+
+    /// <summary>Solo en un plan propuesto: el día y, si se limitó a uno, el ámbito, para abrir «Planificar» igual.</summary>
+    public DateOnly? Day { get; init; }
+
+    public Guid? AreaId { get; init; }
 }
 
 public enum AssistantActionType
@@ -96,4 +104,12 @@ public enum AssistantActionType
 
     /// <summary>Lectura del diario: solo el periodo o las palabras buscadas, sin texto de ninguna entrada (diario).</summary>
     [JsonStringEnumMemberName("journalRead")] JournalRead,
+
+    [JsonStringEnumMemberName("taskCreated")] TaskCreated,
+
+    /// <summary>Lectura de tareas: solo el periodo, el lugar o las palabras, sin datos de ninguna (asistente-tareas-y-plan).</summary>
+    [JsonStringEnumMemberName("tasksRead")] TasksRead,
+
+    /// <summary>Un plan propuesto y no reservado: tampoco escribe.</summary>
+    [JsonStringEnumMemberName("dayPlanned")] DayPlanned,
 }

@@ -18,7 +18,9 @@ public static class AgentClaimSignals
     private const AssistantActionType Memory = AssistantActionType.MemorySaved;
     private const AssistantActionType Reminder = AssistantActionType.ReminderCreated;
 
-    private static readonly AssistantActionType[] Any = [Note, Tag, Memory, Reminder];
+    private const AssistantActionType NewTask = AssistantActionType.TaskCreated;
+
+    private static readonly AssistantActionType[] Any = [Note, Tag, Memory, Reminder, NewTask];
 
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
 
@@ -32,11 +34,11 @@ public static class AgentClaimSignals
 
     private static readonly Signal[] Requests =
     [
-        S(@"\b(apunta|anota|registra|guarda|memoriza)(me|lo|la|los|las|melo|mela|melos|melas)?\b", Note, Memory),
-        S(@"\b(apuntar|anotar|registrar|guardar|memorizar)(me|lo|la|los|las|melo|mela|melos|melas)?\b", Note, Memory),
-        S(@"\b(apuntes|anotes|registres|guardes|memorices|toma nota|tomes nota|ten en cuenta|tengas en cuenta)\b", Note, Memory),
+        S(@"\b(apunta|anota|registra|guarda|memoriza)(me|lo|la|los|las|melo|mela|melos|melas)?\b", Note, Memory, NewTask),
+        S(@"\b(apuntar|anotar|registrar|guardar|memorizar)(me|lo|la|los|las|melo|mela|melos|melas)?\b", Note, Memory, NewTask),
+        S(@"\b(apuntes|anotes|registres|guardes|memorices|toma nota|tomes nota|ten en cuenta|tengas en cuenta)\b", Note, Memory, NewTask),
         S(@"\b(crea|crear|crees|anade|anadir|anadas|agrega|agregar|agregues|escribe|escribir|escribas)(me|le|lo|la|los|las|melo|mela)?\b", Any),
-        S(@"\b(haz|hacer|hagas|pon|poner|pongas|mete|meter|metas|programa|programar|programes)(me|le|lo|la|melo|mela|selo|sela)?\b[^.!?\n]{0,40}\b(notas?|etiquetas?|tags?|recordatorios?|avisos?|alarmas?)\b", Any),
+        S(@"\b(haz|hacer|hagas|pon|poner|pongas|mete|meter|metas|programa|programar|programes)(me|le|lo|la|melo|mela|selo|sela)?\b[^.!?\n]{0,40}\b(notas?|etiquetas?|tags?|recordatorios?|avisos?|alarmas?|tareas?)\b", Any),
         S(@"\b(etiqueta|etiquetar|etiquetes)(me|lo|la|los|las|melo|mela)\b|\b(etiquetar|etiquetes)\b|(^|[,.;:!?]\s*|\b(y|puedes|por favor)\s+)etiqueta\b", Tag),
         S(@"\brecuerdes?\b|\brecuerda\b|\brecordar\b", Memory, Reminder),
         S(@"\b(recuerda|recordar)(me|nos)(lo|la|los|las)?\b|\bme recuerd(a|as|es)\b", Reminder),
@@ -46,7 +48,7 @@ public static class AgentClaimSignals
         S(@"^\W*(si|vale|ok|okay|claro|venga|dale|yes|yep|sure)\b\W*(\w+\W*){0,3}$", Any),
         S(@"\b(remind me|alert me|notify me|wake me|(set|create|add) (me )?(a |an |the )?(reminder|alarm|alert))\b", Reminder),
         S(@"\b(remember (that|this|i|my)|keep in mind)\b", Memory, Reminder),
-        S(@"\b(write (this |that |it )?down|note (this |that |it )?down|jot|take (a )?note|save|store)\b", Note, Memory),
+        S(@"\b(write (this |that |it )?down|note (this |that |it )?down|jot|take (a )?note|save|store)\b", Note, Memory, NewTask),
         S(@"\b(create|add|make me|make a note)\b", Any),
         S(@"(^|[,.;:!?]\s*|\b(and|please|you)\s+)(tag|label)\b", Tag),
     ];
@@ -66,19 +68,22 @@ public static class AgentClaimSignals
         // Etiquetar solo puede ser eso: la nota que nombre la frase ya existía.
         S(@"\betiquetad[oa]s?\b(?<=\b(he|hemos|ha|han|queda|quedan|esta|estan)( ya)?( \w+)?( \w+)? etiquetad[oa]s?)|(^|[.!?:\n]\s*)\W*etiquetad[oa]s?\b|\betiquete\b", Tag),
         // «Nota creada», «Recordatorio puesto para el lunes».
-        S($@"\b(nota|etiquetas?|recordatorio|aviso|alarma|memoria|dato) ({Done})\b", Any),
+        S($@"\b(nota|etiquetas?|recordatorio|aviso|alarma|memoria|dato|tareas?) ({Done})\b", Any),
         // Pretérito: «creé la nota», «guardé eso»; con «tu apunte» o «un apunte» es un sustantivo.
         S(@"(?<!\b(el|un|tu|mi|su|este|ese|cada|del|al|algun|que) )\b(cree|anadi|agregue|apunte|anote|guarde|registre|puse|programe|memorice)\b", Any),
         // Presente que se da por hecho: «lo apunto», «te la guardo», «me lo anoto».
-        S(@"\b(lo|la|los|las) (apunto|anoto|guardo|registro|memorizo)\b|\btomo nota\b|\btomada nota\b|\btome nota\b", Note, Memory),
+        S(@"\b(lo|la|los|las) (apunto|anoto|guardo|registro|memorizo)\b|\btomo nota\b|\btomada nota\b|\btome nota\b", Note, Memory, NewTask),
         S(@"\b(lo|la|los|las) (creo|anado|agrego|pongo|etiqueto|programo)\b|\bte (creo|pongo|programo)\b", Any),
         S(@"\b(lo )?(tendre|tengo) en cuenta\b|\b(lo|me) (recordare|acordare)\b|\bno (lo |se me )?olvidare?\b|\blo recuerdo\b", Memory),
         S(@"\bte (lo |la )?(recuerdo|recordare|aviso|avisare|despertare|notificare|recordaremos|avisaremos)\b|\b(recibiras|te llegara|te saltara|sonara)\b", Reminder),
         S(@"\b(voy|vamos) a (recordarte|avisarte|notificarte)", Reminder),
+        // Cambiar o completar algo que ya existe: el asistente no puede, así que ninguna acción lo da por bueno.
+        S(@"\b(he|hemos|ha|han|queda|quedan|esta|estan)( ya)?( \w+)?( \w+)? (marcad|completad|terminad|movid|cambiad|actualizad|modificad|borrad|eliminad)[oa]s?\b"),
+        S(@"\b(i|we)( have|'ve|’ve)?( just| also| now| already)* (marked|completed|moved|changed|updated|deleted|removed)\b"),
         // Inglés.
         S(@"\b(i|we)( have|'ve|’ve)?( just| also| now| already)* (created|added|saved|noted|written|wrote|tagged|labell?ed|set|scheduled|stored|remembered|recorded|made|put)\b", Any),
         S(@"\b(has|have) been( \w+)? (created|added|saved|noted|written|tagged|labell?ed|set|scheduled|stored|recorded)\b", Any),
-        S(@"\b(note|tags?|reminder|alert|alarm|memory)( is| are|'s)?( now| all)? (created|added|saved|set|scheduled|stored)\b", Any),
+        S(@"\b(note|tags?|reminder|alert|alarm|memory|tasks?)( is| are|'s)?( now| all)? (created|added|saved|set|scheduled|stored)\b", Any),
         S(@"\bi( will|'ll|’ll) (remind|alert|notify|wake) you\b|\byou( will|'ll|’ll) (get|receive) (a |an )?(reminder|alert|notification)\b", Reminder),
         S(@"\bi( will|'ll|’ll) (remember|keep)\b", Memory),
         S(@"(^|[.!?:\n]\s*)\W*(done|saved|noted|created|added|tagged|all set|scheduled)\b", Any),
@@ -90,6 +95,8 @@ public static class AgentClaimSignals
         S(@"(?<!\b(a|en|de|sobre|etiquetad[oa]s?|to|in|on|from|about|tagged) ((la|las|tu|tus|esa|esta|esas|estas|the|your|that|this) )?)\b(notas?|notes?|apuntes?)\b", Note),
         S(@"\b(etiquetas?|etiquetad[oa]s?|etiquetar|etiquete|tags?|tagged|labels?|labell?ed)\b", Tag),
         S(@"\b(recordatorios?|avisos?|alarmas?|reminders?|alerts?|alarms?)\b", Reminder),
+        // «Un recordatorio para la tarea», «la lista de tareas»: ahí tampoco es lo que se ha creado.
+        S(@"(?<!\b(a|en|de|sobre|para|to|in|on|from|about|for) ((la|las|tu|tus|esa|esta|esas|estas|the|your|that|this) )?)\b(tareas?|tasks?)\b", NewTask),
         S(@"\b(memoria|memorizad[oa]s?|memory)\b", Memory),
     ];
 
@@ -108,7 +115,7 @@ public static class AgentClaimSignals
         return new(HasUnbacked(question, Requests, performed), HasUnbacked(answer, Claims, performed));
     }
 
-    /// <summary>Las acciones que escriben; leer el calendario o el diario no lo es.</summary>
+    /// <summary>Las acciones que escriben; leer el calendario, el diario o las tareas, o proponer un plan, no lo es.</summary>
     public static IReadOnlyList<AssistantAction> Written(IReadOnlyList<AssistantAction> actions)
         => [.. actions.Where(a => Any.Contains(a.Type))];
 

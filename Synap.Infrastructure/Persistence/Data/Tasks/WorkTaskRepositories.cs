@@ -245,6 +245,66 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
             r.RootAreaName)).ToList();
     }
 
+    public async Task<PendingTasks> ListPendingAsync(
+        Guid userId, DateOnly? from, DateOnly? to, Guid? areaId, IReadOnlyList<string> words, int limit, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        var sql = $"""
+            WITH RECURSIVE {EffectiveCte},
+            sub AS (
+                SELECT a.id FROM areas a WHERE a.id = @AreaId::uuid AND a.user_id = @UserId
+                UNION ALL
+                SELECT a.id FROM areas a JOIN sub ON a.parent_id = sub.id
+            )
+            SELECT p.*, CAST(COUNT(*) OVER () AS int) AS Total
+            FROM (
+                {SummaryColumns}
+                WHERE NOT eff.archived
+                  AND t.status <> @Done
+                  AND (@AreaId::uuid IS NULL OR t.area_id IN (SELECT id FROM sub))
+                  AND (@From::date IS NULL OR t.due_date >= @From::date)
+                  AND (@To::date IS NULL OR t.due_date <= @To::date)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM unnest(@Words) AS w(word)
+                      WHERE public.synap_search_text(t.title) NOT LIKE '%' || public.synap_search_text(w.word) || '%')
+            ) p
+            ORDER BY p.DueDate NULLS LAST, p.Priority DESC, p.CreatedAt, p.Id
+            LIMIT @Limit
+            """;
+
+        var rows = (await connection.QueryAsync<PendingRow>(new CommandDefinition(
+            sql,
+            new
+            {
+                UserId = userId,
+                From = from?.ToDateTime(TimeOnly.MinValue),
+                To = to?.ToDateTime(TimeOnly.MinValue),
+                AreaId = areaId,
+                Words = words.Select(EscapeLike).ToArray(),
+                Limit = limit,
+                Done = (short)WorkTaskStatus.Done,
+            },
+            cancellationToken: cancellationToken))).ToList();
+
+        return new PendingTasks(
+            [.. rows.Select(r => new TaskSummary(
+                r.Id,
+                r.Title,
+                WorkTaskWire.ToWire((WorkTaskStatus)r.Status),
+                WorkTaskWire.ToWire((WorkTaskPriority)r.Priority),
+                r.DueDate is { } due ? DateOnly.FromDateTime(due) : null,
+                r.AreaId,
+                r.AreaName,
+                r.AreaColor,
+                r.ChecklistDone,
+                r.ChecklistTotal,
+                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+                r.Recurrence,
+                r.EstimatedMinutes))],
+            rows.Count == 0 ? 0 : rows[0].Total);
+    }
+
     public async Task<IReadOnlyList<TaskSearchHit>> SearchAsync(
         Guid userId, string text, int limit, CancellationToken cancellationToken = default)
     {
@@ -346,6 +406,10 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
     private sealed record SummaryRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
         int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, short? EstimatedMinutes);
+
+    private sealed record PendingRow(
+        Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, short? EstimatedMinutes, int Total);
 
     private sealed record SearchRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,

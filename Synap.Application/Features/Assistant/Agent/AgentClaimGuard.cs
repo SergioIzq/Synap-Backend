@@ -18,9 +18,10 @@ public static class AgentClaimGuard
         "You classify one message. Answer with a single word, YES or NO, and nothing else. "
         + "You are given the actions that were really performed. "
         + "Answer YES when the message states, as something already done or settled, that a note was created or written down, "
-        + "that tags were added to a note, that a fact was remembered or saved, or that a reminder or alert was set "
+        + "that tags were added to a note, that a fact was remembered or saved, that a task was created, completed, changed or deleted, "
+        + "or that a reminder or alert was set "
         + "(including promising to remind or alert the user later), and that action is not among the performed ones. "
-        + "Answer NO for anything else: questions, answers about the user's notes, offers to do something, "
+        + "Answer NO for anything else: questions, answers about the user's notes or existing tasks, a proposed plan, offers to do something, "
         + "things stated as still to be done, saying that something could not be done, or claiming only performed actions.";
 
     /// <summary>
@@ -31,7 +32,7 @@ public static class AgentClaimGuard
 
     private const string DoItYourself =
         "Puedes hacerlo tú desde la aplicación: crear una nota o etiquetarla desde la nota, "
-        + "los recordatorios desde Recordatorios, y lo que quieres que recuerde de ti desde Configuración > Memoria.";
+        + "las tareas desde su ámbito, los recordatorios desde Recordatorios, y lo que quieres que recuerde de ti desde Configuración > Memoria.";
 
     public static string ClassifierQuestion(string answer, IReadOnlyList<AssistantAction> written)
         => $"Performed actions: {Names(written, "none", English)}\n\nMessage:\n{answer}";
@@ -90,6 +91,7 @@ public static class AgentClaimGuard
         AssistantActionType.TagsAdded => "tags added to a note",
         AssistantActionType.MemorySaved => "fact remembered",
         AssistantActionType.ReminderCreated => "reminder set",
+        AssistantActionType.TaskCreated => "task created",
         _ => type.ToString(),
     };
 
@@ -99,6 +101,7 @@ public static class AgentClaimGuard
         AssistantActionType.TagsAdded => "añadir etiquetas",
         AssistantActionType.MemorySaved => "recordar un dato",
         AssistantActionType.ReminderCreated => "poner un recordatorio",
+        AssistantActionType.TaskCreated => "crear una tarea",
         _ => type.ToString(),
     };
 }

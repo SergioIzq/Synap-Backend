@@ -130,7 +130,7 @@ public class GroqKeyIsolationTests
             _protector,
             new NoteWriteRepository(context),
             new MemoryEntryReadRepository(context),
-            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), new Synap.Infrastructure.Persistence.Data.Journal.JournalRepository(context), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance),
+            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), new Synap.Infrastructure.Persistence.Data.Journal.JournalRepository(context), new Synap.Infrastructure.Persistence.Data.Areas.AreaReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new Synap.Infrastructure.Persistence.Data.Tasks.WorkTaskReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance),
             new AiUsageRecorder(
                 new Synap.Infrastructure.Persistence.Data.Assistant.AiUsageRepository(context), _options,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<AiUsageRecorder>.Instance));

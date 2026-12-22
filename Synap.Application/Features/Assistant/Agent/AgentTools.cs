@@ -18,6 +18,9 @@ internal static class AgentTools
     public const string SetReminder = "set_reminder";
     public const string GetCalendarEvents = "get_calendar_events";
     public const string ReadJournal = "read_journal";
+    public const string ListTasks = "list_tasks";
+    public const string CreateTask = "create_task";
+    public const string ProposePlan = "propose_plan";
 
     public const int MaxSearchLimit = 8;
 
@@ -35,6 +38,9 @@ internal static class AgentTools
 
     /// <summary>Texto de diario que se devuelve al modelo en una lectura, sumando todas las entradas.</summary>
     public const int MaxJournalChars = 12_000;
+
+    /// <summary>Tareas pendientes que se devuelven al modelo en una lectura; el total se dice aparte.</summary>
+    public const int MaxTasksShown = 25;
 
     public static readonly IReadOnlyList<AgentTool> All =
     [
@@ -117,6 +123,38 @@ internal static class AgentTools
             {"type": "object", "additionalProperties": false, "properties": {
               "range": {"type": "string", "description": "The period in the user's own words and nothing else: \"ayer\", \"el viernes\", \"la semana pasada\", \"este mes\", \"noviembre\", \"últimos 10 días\", \"3 de noviembre\". Do not work out dates yourself. Leave it out to look through the whole diary with a query."},
               "query": {"type": "string", "description": "A word, or a few together, that must appear literally in the entry, e.g. \"dentista\". One key word finds more than a phrase."}
+            }}
+            """),
+        // Tareas y plan (asistente-tareas-y-plan design.md D1). Se pagan en cada petición: textos cortos.
+        Tool(ListTasks,
+            "Read the user's tasks not done yet, overdue ones flagged: what is pending or due. Calendar events are not tasks.",
+            """
+            {"type": "object", "additionalProperties": false, "properties": {
+              "range": {"type": "string", "description": "When they are due, in the user's own words: \"hoy\", \"el viernes\", \"esta semana\". Leave out for everything pending."},
+              "area": {"type": "string", "description": "The life area or project they name, as they said it."},
+              "query": {"type": "string", "description": "Words of the title."}
+            }}
+            """),
+        Tool(CreateTask,
+            "Create a task: something the user has to do. Only when they ask for a task; \"recuérdame\" is set_reminder and \"apunta\" is create_note. It cannot repeat.",
+            """
+            {"type": "object", "additionalProperties": false, "required": ["title", "area"], "properties": {
+              "title": {"type": "string"},
+              "area": {"type": "string", "description": "The life area or project the user named. If they named none, ask them instead of calling."},
+              "due": {"type": "string", "description": "The day in the user's own words, with the time if they said one: \"el viernes\", \"mañana a las 10\"."},
+              "priority": {"type": "string", "enum": ["low", "medium", "high"]},
+              "minutes": {"type": "integer", "description": "How long it takes, in multiples of 15."},
+              "steps": {"type": "array", "items": {"type": "string"}}
+            }}
+            """),
+        Tool(ProposePlan,
+            "Propose when to do the user's tasks today or tomorrow, around their calendar. It reserves nothing.",
+            """
+            {"type": "object", "additionalProperties": false, "required": ["day"], "properties": {
+              "day": {"type": "string", "enum": ["today", "tomorrow"]},
+              "area": {"type": "string", "description": "Only if they name a life area."},
+              "from": {"type": "string", "description": "HH:mm, only if they say from when."},
+              "to": {"type": "string", "description": "HH:mm, only if they say until when."}
             }}
             """),
     ];

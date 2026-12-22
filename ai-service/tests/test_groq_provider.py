@@ -344,6 +344,16 @@ def test_reading_the_diary_is_named_too(reason):
     assert "Diario page" in text
 
 
+@pytest.mark.parametrize("reason", ["scope", "model"])
+def test_tasks_and_the_day_plan_are_named_too(reason):
+    """asistente-tareas-y-plan 2.6 - sin herramientas, el modelo no puede decir qué tareas hay ni que ha creado una."""
+    text = ACTIONS_UNAVAILABLE_INSTRUCTIONS[reason]
+
+    assert "can't read or create their tasks or plan their day" in text
+    assert "never say which tasks they have or that you created one" in text
+    assert "Planificar page" in text
+
+
 # --- optimizar-asistente 1.4: consumo, límites y espera que comunica Groq ---
 
 LIMIT_HEADERS = {

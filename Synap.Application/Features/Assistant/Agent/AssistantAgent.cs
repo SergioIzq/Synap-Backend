@@ -24,7 +24,7 @@ namespace Synap.Application.Features.Assistant.Agent;
 /// ownership and tag normalisation are exactly those of a user action, and there is no second
 /// write path to the database.
 /// </summary>
-public sealed class AssistantAgent
+public sealed partial class AssistantAgent
 {
     /// <summary>Hard cap of generation requests per question (specs/ai-assistant "Bounded generation requests per question").</summary>
     public const int MaxSteps = 4;
@@ -44,6 +44,8 @@ public sealed class AssistantAgent
     private readonly INoteReadRepository _noteReadRepository;
     private readonly ICalendarReader _calendarReader;
     private readonly IJournalRepository _journal;
+    private readonly IAreaReadRepository _areas;
+    private readonly IWorkTaskReadRepository _tasks;
     private readonly ILogger<AssistantAgent> _logger;
 
     public AssistantAgent(
@@ -52,6 +54,8 @@ public sealed class AssistantAgent
         INoteReadRepository noteReadRepository,
         ICalendarReader calendarReader,
         IJournalRepository journal,
+        IAreaReadRepository areas,
+        IWorkTaskReadRepository tasks,
         ILogger<AssistantAgent> logger)
     {
         _aiServiceClient = aiServiceClient;
@@ -59,6 +63,8 @@ public sealed class AssistantAgent
         _noteReadRepository = noteReadRepository;
         _calendarReader = calendarReader;
         _journal = journal;
+        _areas = areas;
+        _tasks = tasks;
         _logger = logger;
     }
 
@@ -239,6 +245,9 @@ public sealed class AssistantAgent
             AgentTools.SetReminder => await SetReminderAsync(run, args, cancellationToken),
             AgentTools.GetCalendarEvents => await GetCalendarEventsAsync(run, args, cancellationToken),
             AgentTools.ReadJournal => await ReadJournalAsync(run, args, cancellationToken),
+            AgentTools.ListTasks => await ListTasksAsync(run, args, cancellationToken),
+            AgentTools.CreateTask => await CreateTaskAsync(run, args, cancellationToken),
+            AgentTools.ProposePlan => await ProposePlanAsync(run, args, cancellationToken),
             _ => Error("unknown_tool"),
         };
     }
@@ -581,20 +590,22 @@ public sealed class AssistantAgent
 
     /// <summary>"Calendario consultado: mañana, jueves 23 de octubre" y similares, sin datos de ningún evento.</summary>
     internal static string CalendarReadLabel(CalendarRange range, string? query)
+        => string.IsNullOrEmpty(query)
+            ? $"Calendario consultado: {Period(range)}"
+            : $"Calendario consultado: {Period(range)} («{query}»)";
+
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
+    private static string Period(CalendarRange range)
     {
-        var es = CultureInfo.GetCultureInfo("es-ES");
         var first = range.FirstDay;
         var last = range.FirstDay.AddDays(range.Days - 1);
 
-        var period = range.Days == 1
-            ? first.ToString("dddd d 'de' MMMM", es)
+        return range.Days == 1
+            ? first.ToString("dddd d 'de' MMMM", Spanish)
             : first.Month == last.Month
-                ? $"del {first.Day} al {last.ToString("d 'de' MMMM", es)}"
-                : $"del {first.ToString("d 'de' MMMM", es)} al {last.ToString("d 'de' MMMM", es)}";
-
-        return string.IsNullOrEmpty(query)
-            ? $"Calendario consultado: {period}"
-            : $"Calendario consultado: {period} («{query}»)";
+                ? $"del {first.Day} al {last.ToString("d 'de' MMMM", Spanish)}"
+                : $"del {first.ToString("d 'de' MMMM", Spanish)} al {last.ToString("d 'de' MMMM", Spanish)}";
     }
 
     /// <summary>
@@ -775,6 +786,7 @@ public sealed class AssistantAgent
 
         public List<AssistantAction> Actions { get; } = [];
         public Dictionary<(string Title, string Content), Guid> CreatedNotes { get; } = [];
+        public Dictionary<(string Title, Guid AreaId, DateOnly? Due), Guid> CreatedTasks { get; } = [];
 
         public void AddSource(Guid id, string? title, string text)
         {

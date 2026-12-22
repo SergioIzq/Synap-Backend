@@ -119,6 +119,7 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
             .HasColumnName("recurrence")
             .HasMaxLength(Recurrence.MaxLength)
             .HasConversion(ReminderConfiguration.RecurrenceConverter);
+        builder.Property(t => t.EstimatedMinutes).HasColumnName("estimated_minutes").HasConversion<short?>();
         builder.Property(t => t.CompletedAt).HasColumnName("completed_at");
         builder.Property(t => t.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

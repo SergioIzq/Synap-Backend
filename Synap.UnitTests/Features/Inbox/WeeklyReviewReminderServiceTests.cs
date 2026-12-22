@@ -158,6 +158,9 @@ public class WeeklyReviewReminderServiceTests
         public Task<IReadOnlyList<TodayTask>> ListForTodayAsync(Guid userId, DateOnly today, Guid? rootAreaId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<TodayTask>>([]);
 
+        public Task<IReadOnlyList<PlanCandidate>> ListForPlanAsync(Guid userId, DateOnly day, Guid? rootAreaId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PlanCandidate>>([]);
+
         public Task<IReadOnlyList<TaskSearchHit>> SearchAsync(Guid userId, string text, int limit, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<TaskSearchHit>>([]);
 

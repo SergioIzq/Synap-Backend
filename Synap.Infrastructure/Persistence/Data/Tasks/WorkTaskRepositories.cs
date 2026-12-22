@@ -52,7 +52,7 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
                (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
                (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
-               t.created_at AS CreatedAt, t.recurrence AS Recurrence
+               t.created_at AS CreatedAt, t.recurrence AS Recurrence, t.estimated_minutes AS EstimatedMinutes
         FROM tasks t
         JOIN areas a ON a.id = t.area_id
         JOIN eff ON eff.id = t.area_id
@@ -133,7 +133,7 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                    t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
                    (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
                    (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
-                   t.created_at AS CreatedAt, t.recurrence AS Recurrence,
+                   t.created_at AS CreatedAt, t.recurrence AS Recurrence, t.estimated_minutes AS EstimatedMinutes,
                    eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
             FROM tasks t
             JOIN areas a ON a.id = t.area_id
@@ -174,7 +174,73 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                 r.ChecklistDone,
                 r.ChecklistTotal,
                 DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
-                r.Recurrence),
+                r.Recurrence,
+                r.EstimatedMinutes),
+            r.RootAreaId,
+            r.RootAreaName)).ToList();
+    }
+
+    public async Task<IReadOnlyList<PlanCandidate>> ListForPlanAsync(
+        Guid userId, DateOnly day, Guid? rootAreaId, CancellationToken cancellationToken = default)
+    {
+        using var connection = _dbConnectionFactory.CreateConnection();
+
+        // El orden es parte del contrato: es en el que se colocan (specs/planificacion-del-dia «Qué
+        // tareas entran en el plan»).
+        var sql = """
+            WITH RECURSIVE eff AS (
+                SELECT a.id, a.color, (a.archived_at IS NOT NULL) AS archived, a.id AS root_id, a.name AS root_name
+                FROM areas a
+                WHERE a.user_id = @UserId AND a.parent_id IS NULL
+                UNION ALL
+                SELECT a.id, COALESCE(a.color, eff.color), eff.archived OR a.archived_at IS NOT NULL, eff.root_id, eff.root_name
+                FROM areas a JOIN eff ON a.parent_id = eff.id
+            )
+            SELECT t.id AS Id, t.title AS Title, t.status AS Status, t.priority AS Priority,
+                   t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
+                   (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
+                   (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
+                   t.created_at AS CreatedAt, t.recurrence AS Recurrence, t.estimated_minutes AS EstimatedMinutes,
+                   eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
+            FROM tasks t
+            JOIN areas a ON a.id = t.area_id
+            JOIN eff ON eff.id = t.area_id
+            WHERE NOT eff.archived
+              AND (@RootAreaId::uuid IS NULL OR eff.root_id = @RootAreaId::uuid)
+              AND t.status <> @Done
+              AND (t.due_date <= @LastDay::date OR t.status = @InProgress)
+            ORDER BY CASE WHEN t.due_date <= @Day::date THEN 0 WHEN t.status = @InProgress THEN 1 ELSE 2 END,
+                     t.priority DESC, t.due_date NULLS LAST, t.created_at, t.id
+            """;
+
+        var rows = await connection.QueryAsync<SearchRow>(new CommandDefinition(
+            sql,
+            new
+            {
+                UserId = userId,
+                Day = day.ToDateTime(TimeOnly.MinValue),
+                LastDay = day.AddDays(DayPlanner.DaysAhead).ToDateTime(TimeOnly.MinValue),
+                RootAreaId = rootAreaId,
+                Done = (short)WorkTaskStatus.Done,
+                InProgress = (short)WorkTaskStatus.InProgress,
+            },
+            cancellationToken: cancellationToken));
+
+        return rows.Select(r => new PlanCandidate(
+            new TaskSummary(
+                r.Id,
+                r.Title,
+                WorkTaskWire.ToWire((WorkTaskStatus)r.Status),
+                WorkTaskWire.ToWire((WorkTaskPriority)r.Priority),
+                r.DueDate is { } due ? DateOnly.FromDateTime(due) : null,
+                r.AreaId,
+                r.AreaName,
+                r.AreaColor,
+                r.ChecklistDone,
+                r.ChecklistTotal,
+                DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+                r.Recurrence,
+                r.EstimatedMinutes),
             r.RootAreaId,
             r.RootAreaName)).ToList();
     }
@@ -200,7 +266,7 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                    t.due_date::timestamp AS DueDate, t.area_id AS AreaId, a.name AS AreaName, eff.color AS AreaColor,
                    (SELECT COUNT(*) FILTER (WHERE i.done) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistDone,
                    (SELECT COUNT(*) FROM task_checklist_items i WHERE i.task_id = t.id)::int AS ChecklistTotal,
-                   t.created_at AS CreatedAt, t.recurrence AS Recurrence,
+                   t.created_at AS CreatedAt, t.recurrence AS Recurrence, t.estimated_minutes AS EstimatedMinutes,
                    eff.root_id AS RootAreaId, eff.root_name AS RootAreaName
             FROM tasks t
             JOIN areas a ON a.id = t.area_id
@@ -233,7 +299,8 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
                 r.ChecklistDone,
                 r.ChecklistTotal,
                 DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
-                r.Recurrence),
+                r.Recurrence,
+                r.EstimatedMinutes),
             r.RootAreaId,
             r.RootAreaName)).ToList();
     }
@@ -272,18 +339,19 @@ public sealed class WorkTaskReadRepository : IWorkTaskReadRepository
             r.ChecklistDone,
             r.ChecklistTotal,
             DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
-            r.Recurrence)).ToList();
+            r.Recurrence,
+            r.EstimatedMinutes)).ToList();
     }
 
     private sealed record SummaryRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
-        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence);
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, short? EstimatedMinutes);
 
     private sealed record SearchRow(
         Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName, string? AreaColor,
-        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, Guid RootAreaId, string RootAreaName);
+        int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, short? EstimatedMinutes, Guid RootAreaId, string RootAreaName);
 
     private sealed record TodayRow(
         int Bucket, Guid Id, string Title, short Status, short Priority, DateTime? DueDate, Guid AreaId, string AreaName,
-        string? AreaColor, int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, Guid RootAreaId, string RootAreaName);
+        string? AreaColor, int ChecklistDone, int ChecklistTotal, DateTime CreatedAt, string? Recurrence, short? EstimatedMinutes, Guid RootAreaId, string RootAreaName);
 }

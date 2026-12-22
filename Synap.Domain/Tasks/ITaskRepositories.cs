@@ -34,6 +34,14 @@ public interface IWorkTaskReadRepository
     /// </summary>
     Task<IReadOnlyList<TodayTask>> ListForTodayAsync(Guid userId, DateOnly today, Guid? rootAreaId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Las candidatas al plan de <paramref name="day"/> (planificar-mi-dia design.md D4), ya en el
+    /// orden en que se colocan: no hechas que vencen ese día o antes, «en curso», o que vencen en los
+    /// <see cref="DayPlanner.DaysAhead"/> días siguientes. Sin las de elementos archivados o con un
+    /// ancestro archivado; con <paramref name="rootAreaId"/>, solo las de ese ámbito raíz.
+    /// </summary>
+    Task<IReadOnlyList<PlanCandidate>> ListForPlanAsync(Guid userId, DateOnly day, Guid? rootAreaId, CancellationToken cancellationToken = default);
+
     /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
     /// <summary>
     /// Las tareas del usuario cuyo título o descripción contienen <paramref name="text"/>, sin
@@ -61,7 +69,8 @@ public sealed record TaskSummary(
     int ChecklistDone,
     int ChecklistTotal,
     DateTime CreatedAt,
-    string? Recurrence = null);
+    string? Recurrence = null,
+    int? EstimatedMinutes = null);
 
 /// <summary>En qué sección de «Hoy» cae una tarea.</summary>
 public enum TodayTaskBucket
@@ -77,6 +86,9 @@ public sealed record TaskSearchHit(TaskSummary Task, Guid RootAreaId, string Roo
 /// <summary>Una tarea de «Hoy», con el ámbito raíz al que pertenece su elemento.</summary>
 public sealed record TodayTask(TodayTaskBucket Bucket, TaskSummary Task, Guid RootAreaId, string RootAreaName);
 
+/// <summary>Una tarea que puede entrar en el plan de un día, con el ámbito raíz de su elemento.</summary>
+public sealed record PlanCandidate(TaskSummary Task, Guid RootAreaId, string RootAreaName);
+
 public sealed record ChecklistItemView(Guid Id, string Text, bool Done, int Position)
 {
     public static ChecklistItemView From(ChecklistItem item) => new(item.Id.Value, item.Text, item.Done, item.Position);
@@ -91,6 +103,7 @@ public sealed record TaskDetail(
     string Priority,
     DateOnly? DueDate,
     string? Recurrence,
+    int? EstimatedMinutes,
     DateTime? CompletedAt,
     DateTime CreatedAt,
     DateTime UpdatedAt,
@@ -106,6 +119,7 @@ public sealed record TaskDetail(
         WorkTaskWire.ToWire(task.Priority),
         task.DueDate,
         task.Recurrence?.ToString(),
+        task.EstimatedMinutes,
         task.CompletedAt,
         task.FechaCreacion,
         task.UpdatedAt,

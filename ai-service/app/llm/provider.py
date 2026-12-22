@@ -27,10 +27,42 @@ class AnswerScope:
     partial: bool = False
 
 
+@dataclass(frozen=True)
+class TokenUsage:
+    """Tokens de una petición, según el proveedor. `cached` está incluido en `input`."""
+
+    input: int
+    cached: int
+    output: int
+
+
+@dataclass(frozen=True)
+class DailyLimits:
+    """Peticiones al día de la cuenta del usuario y segundos hasta que se renuevan."""
+
+    requests_total: int
+    requests_remaining: int
+    reset_seconds: float
+
+
+@dataclass(frozen=True)
+class CallInfo:
+    """Lo que el proveedor comunica de una petición (optimizar-asistente design.md D4). Todo es
+    opcional: una cabecera ausente o con otro formato es un dato desconocido, nunca un error."""
+
+    usage: TokenUsage | None = None
+    limits: DailyLimits | None = None
+    # Solo en un rechazo por límite de uso: segundos hasta poder repetir la petición.
+    retry_after: float | None = None
+
+
 class LlmProviderError(Exception):
     """Base for every generation-provider failure - the caller (app/api/assistant.py) turns each
     subclass into its own typed `status` instead of a raw 500 (specs/ai-assistant "Graceful
     handling of generation provider failure")."""
+
+    # Un rechazo también dice cuánto queda y cuándo se puede repetir.
+    call: CallInfo = CallInfo()
 
 
 class LlmInvalidCredentialsError(LlmProviderError):
@@ -72,6 +104,15 @@ class StepResult:
 
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    call: CallInfo = CallInfo()
+
+
+@dataclass(frozen=True)
+class GeneratedAnswer:
+    """La respuesta a una pregunta con el contexto ya reunido."""
+
+    text: str
+    call: CallInfo = CallInfo()
 
 
 class LlmProvider(ABC):
@@ -87,7 +128,7 @@ class LlmProvider(ABC):
         scope: AnswerScope | None = None,
         memory: list[str] | None = None,
         actions_unavailable: ActionsUnavailable | None = None,
-    ) -> str:
+    ) -> GeneratedAnswer:
         """Generates with the requesting user's own key and model (byok-groq-and-settings) -
         never a server-owned key. Raises an LlmProviderError subclass on any failure, never
         returns a partial/garbled answer. `scope` is only given for scoped questions, `history`

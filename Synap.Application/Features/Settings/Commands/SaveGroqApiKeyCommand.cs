@@ -23,6 +23,7 @@ public sealed class SaveGroqApiKeyCommandHandler : ICommandHandler<SaveGroqApiKe
     private readonly IUserContext _userContext;
     private readonly ISecretProtector _secretProtector;
     private readonly IAiServiceClient _aiServiceClient;
+    private readonly IAiUsageRepository _aiUsage;
     private readonly AiOptions _aiOptions;
 
     public SaveGroqApiKeyCommandHandler(
@@ -31,6 +32,7 @@ public sealed class SaveGroqApiKeyCommandHandler : ICommandHandler<SaveGroqApiKe
         IUserContext userContext,
         ISecretProtector secretProtector,
         IAiServiceClient aiServiceClient,
+        IAiUsageRepository aiUsage,
         IOptions<AiOptions> aiOptions)
     {
         _userWriteRepository = userWriteRepository;
@@ -38,6 +40,7 @@ public sealed class SaveGroqApiKeyCommandHandler : ICommandHandler<SaveGroqApiKe
         _userContext = userContext;
         _secretProtector = secretProtector;
         _aiServiceClient = aiServiceClient;
+        _aiUsage = aiUsage;
         _aiOptions = aiOptions.Value;
     }
 
@@ -69,6 +72,8 @@ public sealed class SaveGroqApiKeyCommandHandler : ICommandHandler<SaveGroqApiKe
             user.SetGroqModel(null);
         }
 
+        // Los límites vistos son de la cuenta de Groq de la clave anterior.
+        await _aiUsage.ClearLimitsAsync(user.Id.Value, cancellationToken);
         _userWriteRepository.Update(user);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

@@ -22,6 +22,57 @@ namespace Synap.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Synap.Domain.AiUsage", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<long>("CachedTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cached_tokens");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<int?>("LimitRemaining")
+                        .HasColumnType("integer")
+                        .HasColumnName("limit_remaining");
+
+                    b.Property<DateTime?>("LimitResetsAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("limit_resets_at");
+
+                    b.Property<DateTime?>("LimitSeenAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("limit_seen_at");
+
+                    b.Property<int?>("LimitTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("limit_total");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests");
+
+                    b.HasKey("UserId", "Day", "Model");
+
+                    b.ToTable("ai_usage", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.Area", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1021,6 +1072,15 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasIndex("tag_id");
 
                     b.ToTable("note_tags", (string)null);
+                });
+
+            modelBuilder.Entity("Synap.Domain.AiUsage", b =>
+                {
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Synap.Domain.Area", b =>

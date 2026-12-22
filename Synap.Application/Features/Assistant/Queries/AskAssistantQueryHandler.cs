@@ -26,6 +26,7 @@ public sealed class AskAssistantQueryHandler : IQueryHandler<AskAssistantQuery, 
     private readonly INoteWriteRepository _noteWriteRepository;
     private readonly IMemoryEntryReadRepository _memoryEntryReadRepository;
     private readonly AssistantAgent _assistantAgent;
+    private readonly AiUsageRecorder _usageRecorder;
 
     public AskAssistantQueryHandler(
         IAiServiceClient aiServiceClient,
@@ -34,11 +35,13 @@ public sealed class AskAssistantQueryHandler : IQueryHandler<AskAssistantQuery, 
         ISecretProtector secretProtector,
         INoteWriteRepository noteWriteRepository,
         IMemoryEntryReadRepository memoryEntryReadRepository,
-        AssistantAgent assistantAgent)
+        AssistantAgent assistantAgent,
+        AiUsageRecorder usageRecorder)
     {
         _noteWriteRepository = noteWriteRepository;
         _memoryEntryReadRepository = memoryEntryReadRepository;
         _assistantAgent = assistantAgent;
+        _usageRecorder = usageRecorder;
         _aiServiceClient = aiServiceClient;
         _userContext = userContext;
         _userWriteRepository = userWriteRepository;
@@ -96,33 +99,45 @@ public sealed class AskAssistantQueryHandler : IQueryHandler<AskAssistantQuery, 
         // The whole memory goes with every question: it is bounded by construction (specs/assistant-memory).
         var memory = (await _memoryEntryReadRepository.ListByUserAsync(userId, cancellationToken)).Select(e => e.Text).ToList();
 
-        // A tag needs no lookup here: the AI service only searches the user's own tags, so a tag
-        // that only exists in someone else's vault ends up as "nothing relevant", like an unused one.
-        // Scoped conversations never perform actions (specs/ai-assistant).
-        if (scope is not null)
-        {
-            return Result.Success(await _aiServiceClient.AskAsync(
-                userId, request.Question, groqApiKey, user.GroqModel, scope.Value, history, memory,
-                ActionsUnavailableReason.Scope, cancellationToken));
-        }
-
         // What the request carried, or what the user was last seen in - a client that sends no
         // timezone still gets moments resolved somewhere sensible (assistant-reminders design.md Context).
         var timezone = request.Timezone ?? user.Timezone;
 
-        // The global conversation is the agent (assistant-agent-foundations design.md Decision 6);
-        // when the model can't use tools, the same question is answered without actions.
-        var outcome = await _assistantAgent.RunAsync(
-            userId, request.Question, history, memory, groqApiKey, user.GroqModel, cancellationToken, timezone);
-        if (outcome.Answer is not null)
+        var llm = new QuestionLlm(_aiServiceClient, groqApiKey, user.GroqModel);
+        try
         {
-            return Result.Success(outcome.Answer);
+            return Result.Success(await AnswerAsync());
+        }
+        finally
+        {
+            // También si se cancela a medias: lo gastado hasta entonces cuenta.
+            await _usageRecorder.RecordAsync(userId, timezone, user.GroqModel, llm);
         }
 
-        var answer = await _aiServiceClient.AskAsync(
-            userId, request.Question, groqApiKey, user.GroqModel, null, history, memory,
-            ActionsUnavailableReason.Model, cancellationToken);
-        return Result.Success(answer with { Actions = outcome.ActionsSoFar ?? [] });
+        async Task<AssistantAnswer> AnswerAsync()
+        {
+            // A tag needs no lookup here: the AI service only searches the user's own tags, so a tag
+            // that only exists in someone else's vault ends up as "nothing relevant", like an unused one.
+            // Scoped conversations never perform actions (specs/ai-assistant).
+            if (scope is not null)
+            {
+                return await llm.AskAsync(
+                    userId, request.Question, scope.Value, history, memory, ActionsUnavailableReason.Scope, cancellationToken);
+            }
+
+            // The global conversation is the agent (assistant-agent-foundations design.md Decision 6);
+            // when the model can't use tools, the same question is answered without actions.
+            var outcome = await _assistantAgent.RunAsync(
+                userId, request.Question, history, memory, groqApiKey, user.GroqModel, cancellationToken, timezone, llm);
+            if (outcome.Answer is not null)
+            {
+                return outcome.Answer;
+            }
+
+            var answer = await llm.AskAsync(
+                userId, request.Question, null, history, memory, ActionsUnavailableReason.Model, cancellationToken);
+            return answer with { Actions = outcome.ActionsSoFar ?? [] };
+        }
     }
 
     /// <summary>Null when unscoped; a failure unless exactly one of note or tag is given.</summary>

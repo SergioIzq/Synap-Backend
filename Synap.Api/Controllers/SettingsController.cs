@@ -49,6 +49,11 @@ public class SettingsController : AbsController
     public async Task<IActionResult> SetModel([FromBody] SetModelRequest request)
         => await SendAndHandleAsync(new SetGroqModelCommand(request.Model));
 
+    /// <summary>Lo que ha gastado hoy el asistente y lo que queda; no contacta con Groq.</summary>
+    [HttpGet("ai-usage")]
+    public async Task<IActionResult> AiUsage()
+        => await SendAndHandleAsync(new GetAiUsageQuery());
+
     // ---- The morning briefing (specs/briefing) ----
 
     /// <summary>Turns it on or off and sets the local hour; the hour is kept when turning it off.</summary>

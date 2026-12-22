@@ -25,6 +25,8 @@ public class AskAssistantQueryHandlerTests
     private readonly FakeUserRepository _users = new();
     private readonly FakeSecretProtector _protector = new();
     private readonly FakeAiServiceClient _ai = new();
+    private readonly FakeAiUsageRepository _usage = new();
+    private readonly RecordingLogger<AiUsageRecorder> _usageLog = new();
     private readonly FakeNoteRepository _notes = new();
     private readonly FakeMemoryRepository _memory = new();
     private readonly Briefing.FakeCalendarReader _calendar = new();
@@ -46,7 +48,8 @@ public class AskAssistantQueryHandlerTests
             new AddTagCommandHandler(_notes, tags, unitOfWork, context),
             new AddMemoryEntryCommandHandler(_memory, unitOfWork, context));
         var agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), NullLogger<AssistantAgent>.Instance);
-        return new(_ai, context, _users, _protector, _notes, _memory, agent);
+        return new(_ai, context, _users, _protector, _notes, _memory, agent,
+            new AiUsageRecorder(_usage, Microsoft.Extensions.Options.Options.Create(new Synap.Application.Features.Settings.AiOptions()), _usageLog));
     }
 
     private void Remember(string text) => _memory.Add(MemoryEntry.Create(UserId.CreateFromDatabase(_user.Id.Value), text).Value);
@@ -174,8 +177,6 @@ public class AskAssistantQueryHandlerTests
         Assert.Equal("Con systemctl restart nginx.", result.Value.Answer);
         Assert.Empty(result.Value.Actions);
         Assert.Empty(_ai.AskCalls);
-        // The second request is the claim guard's classification, which this answer makes no
-        // claim in (observable-failures design.md Decision 4).
         var messages = _ai.StepCalls[0].Messages;
         Assert.Contains("- uso Ubuntu", messages[0].Content);
         Assert.Equal("¿cómo configuré nginx?", messages[1].Content);
@@ -212,5 +213,70 @@ public class AskAssistantQueryHandlerTests
         Assert.Equal(AssistantActionType.MemorySaved, Assert.Single(result.Value.Actions).Type);
         Assert.Equal(3, _ai.StepCalls.Count);
         Assert.Single(_ai.AskCalls);
+    }
+
+    // ---- optimizar-asistente 1.5: el consumo de cada pregunta ----
+
+    private static AgentStepResult Spending(string text, long input)
+        => new(AgentStepStatus.Ok, text, []) { Call = new LlmCallInfo(new LlmTokens(input, 0, 5)) };
+
+    [Fact]
+    public async Task A_question_records_what_it_spent_with_the_default_model()
+    {
+        _ai.Steps.Enqueue(Spending("Hola", 100));
+
+        await Handler().Handle(new AskAssistantQuery("hola"), default);
+
+        var (userId, _, model, delta) = Assert.Single(_usage.Added);
+        Assert.Equal((_user.Id.Value, "qwen/qwen3.8-27b"), (userId, model));
+        Assert.Equal(new AiUsageDelta(1, 100, 0, 5, null), delta);
+    }
+
+    [Fact]
+    public async Task A_scoped_question_is_recorded_too()
+    {
+        _ai.Answer = _ai.Answer with { Call = new LlmCallInfo(new LlmTokens(300, 0, 9)) };
+
+        await Handler().Handle(new AskAssistantQuery("¿qué?", new AssistantScope(null, "docker")), default);
+
+        Assert.Equal(new AiUsageDelta(1, 300, 0, 9, null), Assert.Single(_usage.Added).Delta);
+    }
+
+    /// <summary>Estas dos zonas nunca están en el mismo día, sea la hora que sea.</summary>
+    [Fact]
+    public async Task The_day_is_the_one_in_the_users_timezone()
+    {
+        _ai.Steps.Enqueue(Spending("Hola", 1));
+        _ai.Steps.Enqueue(Spending("Hola", 1));
+
+        await Handler().Handle(new AskAssistantQuery("hola", Timezone: "Pacific/Kiritimati"), default);
+        await Handler().Handle(new AskAssistantQuery("hola", Timezone: "Pacific/Pago_Pago"), default);
+
+        Assert.Equal(_usage.Added[0].Day, _usage.Added[1].Day.AddDays(1));
+    }
+
+    [Fact]
+    public async Task A_failure_to_record_does_not_cost_the_answer()
+    {
+        _usage.Fails = true;
+        _ai.Steps.Enqueue(Spending("Hola", 1));
+
+        var result = await Handler().Handle(new AskAssistantQuery("hola"), default);
+
+        Assert.Equal("Hola", result.Value.Answer);
+        Assert.Contains(_user.Id.Value.ToString(), Assert.Single(_usageLog.Records));
+    }
+
+    [Fact]
+    public async Task A_question_abandoned_while_waiting_records_what_it_had_spent()
+    {
+        _ai.Steps.Enqueue(new AgentStepResult(AgentStepStatus.Ok, null,
+            [new AgentToolCall("c1", "search_notes", JsonSerializer.SerializeToElement(new { query = "docker" }))]));
+        _ai.Steps.Enqueue(AgentStepResult.Failed(AgentStepStatus.RateLimited) with { Call = new LlmCallInfo(RetryAfter: TimeSpan.FromSeconds(9)) });
+        using var gone = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Handler().Handle(new AskAssistantQuery("docker"), gone.Token));
+
+        Assert.Equal(1, Assert.Single(_usage.Added).Delta.Requests);
     }
 }

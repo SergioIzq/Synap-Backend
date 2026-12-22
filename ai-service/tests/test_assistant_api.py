@@ -8,10 +8,14 @@ from app.api import assistant as assistant_api
 from app.core.config import settings
 from app.llm.factory import get_llm_provider
 from app.llm.provider import (
+    CallInfo,
+    DailyLimits,
+    GeneratedAnswer,
     LlmInvalidCredentialsError,
     LlmProvider,
     LlmProviderUnavailableError,
     LlmRateLimitedError,
+    TokenUsage,
 )
 from main import app
 
@@ -22,6 +26,7 @@ ASK_BODY = {"user_id": "u1", "question": "¿cómo lo arreglé?", "groq_api_key":
 class FakeProvider(LlmProvider):
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
+        self.call = CallInfo()
         self.calls: list[tuple[str, str]] = []
 
     async def generate_answer(self, question, context, api_key, model, **scoped):
@@ -29,7 +34,7 @@ class FakeProvider(LlmProvider):
         self.last = {"question": question, "context": context, **scoped}
         if self.error:
             raise self.error
-        return "Lo arreglaste reiniciando."
+        return GeneratedAnswer("Lo arreglaste reiniciando.", self.call)
 
     async def list_models(self, api_key):
         if self.error:
@@ -468,3 +473,26 @@ def test_unknown_actions_reason_is_rejected(client):
     response = client.post("/internal/assistant/ask", json={**ASK_BODY, "actions_unavailable": "other"}, headers=HEADERS)
 
     assert response.status_code == 422
+
+
+# --- optimizar-asistente 1.4 ---
+
+
+def test_ask_returns_usage_and_limits(client):
+    _use(FakeProvider()).call = CallInfo(TokenUsage(100, 20, 5), DailyLimits(1000, 987, 180.0))
+
+    body = client.post("/internal/assistant/ask", json=ASK_BODY, headers=HEADERS).json()
+
+    assert body["usage"] == {"input_tokens": 100, "cached_tokens": 20, "output_tokens": 5}
+    assert body["limits"] == {"requests_total": 1000, "requests_remaining": 987, "reset_seconds": 180.0}
+    assert "retry_after" not in body
+
+
+def test_a_rate_limited_ask_says_when_to_retry(client):
+    error = LlmRateLimitedError("x")
+    error.call = CallInfo(retry_after=4.0)
+    _use(FakeProvider(error))
+
+    body = client.post("/internal/assistant/ask", json=ASK_BODY, headers=HEADERS).json()
+
+    assert (body["status"], body["retry_after"]) == ("rate_limited", 4.0)

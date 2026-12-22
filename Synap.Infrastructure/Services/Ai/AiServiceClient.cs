@@ -131,6 +131,7 @@ public sealed class AiServiceClient : IAiServiceClient
                 Sources = result.Sources?.Select(s => new AssistantSource(s.Id, s.Title)).ToList() ?? [],
                 PartialContext = result.PartialContext,
                 Scope = result.Scope is null ? null : new AssistantScope(result.Scope.NoteId, result.Scope.Tag),
+                Call = ToCallInfo(result.Usage, result.Limits, result.RetryAfter),
             };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
@@ -216,12 +217,13 @@ public sealed class AiServiceClient : IAiServiceClient
                 _ => AgentStepStatus.Unavailable,
             };
 
-            return status != AgentStepStatus.Ok
+            var step = status != AgentStepStatus.Ok
                 ? AgentStepResult.Failed(status)
                 : new AgentStepResult(
                     status,
                     result.Text,
                     result.ToolCalls?.Select(c => new AgentToolCall(c.Id, c.Name, c.Arguments, c.ArgumentsError)).ToList() ?? []);
+            return step with { Call = ToCallInfo(result.Usage, result.Limits, result.RetryAfter) };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
         {
@@ -309,6 +311,16 @@ public sealed class AiServiceClient : IAiServiceClient
         }
     }
 
+    // Todo opcional: un servicio de IA anterior, o una cabecera que falta, es un dato desconocido.
+    private static LlmCallInfo ToCallInfo(UsageResponse? usage, LimitsResponse? limits, double? retryAfter)
+    {
+        var now = DateTime.UtcNow;
+        return new LlmCallInfo(
+            usage is null ? null : new LlmTokens(usage.InputTokens, usage.CachedTokens, usage.OutputTokens),
+            limits is null ? null : new LlmDailyLimit(limits.RequestsTotal, limits.RequestsRemaining, now, now.AddSeconds(limits.ResetSeconds)),
+            retryAfter is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
+    }
+
     // Python sends snake_case statuses; anything unrecognised is treated as unavailable rather
     // than trusted as a real answer.
     private static AssistantAnswerStatus ParseAnswerStatus(string? status) => status switch
@@ -356,7 +368,20 @@ public sealed class AiServiceClient : IAiServiceClient
         [property: JsonPropertyName("status")] string? Status,
         [property: JsonPropertyName("sources")] List<AskSourceResponse>? Sources,
         [property: JsonPropertyName("partial_context")] bool? PartialContext = null,
-        [property: JsonPropertyName("scope")] AskScopeResponse? Scope = null);
+        [property: JsonPropertyName("scope")] AskScopeResponse? Scope = null,
+        [property: JsonPropertyName("usage")] UsageResponse? Usage = null,
+        [property: JsonPropertyName("limits")] LimitsResponse? Limits = null,
+        [property: JsonPropertyName("retry_after")] double? RetryAfter = null);
+
+    private sealed record UsageResponse(
+        [property: JsonPropertyName("input_tokens")] long InputTokens,
+        [property: JsonPropertyName("cached_tokens")] long CachedTokens,
+        [property: JsonPropertyName("output_tokens")] long OutputTokens);
+
+    private sealed record LimitsResponse(
+        [property: JsonPropertyName("requests_total")] int RequestsTotal,
+        [property: JsonPropertyName("requests_remaining")] int RequestsRemaining,
+        [property: JsonPropertyName("reset_seconds")] double ResetSeconds);
 
     private sealed record AskScopeResponse(
         [property: JsonPropertyName("note_id")] Guid? NoteId,
@@ -410,7 +435,10 @@ public sealed class AiServiceClient : IAiServiceClient
     private sealed record StepResponse(
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("text")] string? Text,
-        [property: JsonPropertyName("tool_calls")] List<StepToolCall>? ToolCalls);
+        [property: JsonPropertyName("tool_calls")] List<StepToolCall>? ToolCalls,
+        [property: JsonPropertyName("usage")] UsageResponse? Usage = null,
+        [property: JsonPropertyName("limits")] LimitsResponse? Limits = null,
+        [property: JsonPropertyName("retry_after")] double? RetryAfter = null);
 
     private sealed record SearchRequest(
         [property: JsonPropertyName("user_id")] Guid UserId,

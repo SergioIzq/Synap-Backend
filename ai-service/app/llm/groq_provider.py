@@ -1,4 +1,6 @@
 import json
+import math
+import re
 from typing import Any
 
 import httpx
@@ -6,14 +8,19 @@ import httpx
 from app.llm.provider import (
     ActionsUnavailable,
     AnswerScope,
+    CallInfo,
+    DailyLimits,
+    GeneratedAnswer,
     HistoryTurn,
     LlmInvalidCredentialsError,
     LlmProvider,
+    LlmProviderError,
     LlmProviderUnavailableError,
     LlmRateLimitedError,
     LlmToolCallFailedError,
     LlmToolsUnsupportedError,
     StepResult,
+    TokenUsage,
     ToolCall,
 )
 
@@ -128,7 +135,7 @@ class GroqProvider(LlmProvider):
         scope: AnswerScope | None = None,
         memory: list[str] | None = None,
         actions_unavailable: ActionsUnavailable | None = None,
-    ) -> str:
+    ) -> GeneratedAnswer:
 
         try:
             async with self._client(timeout=20.0) as client:
@@ -143,7 +150,7 @@ class GroqProvider(LlmProvider):
                 )
                 _raise_for_provider_status(response)
                 data = response.json()
-                return data["choices"][0]["message"]["content"]
+                return GeneratedAnswer(data["choices"][0]["message"]["content"], _call_info(response, data))
         except (LlmInvalidCredentialsError, LlmRateLimitedError):
             raise
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
@@ -165,7 +172,8 @@ class GroqProvider(LlmProvider):
                 if tools and response.status_code == 400:
                     _raise_for_tool_error(response)
                 _raise_for_provider_status(response)
-                message = response.json()["choices"][0]["message"]
+                data = response.json()
+                message = data["choices"][0]["message"]
         except (LlmInvalidCredentialsError, LlmRateLimitedError, LlmToolsUnsupportedError, LlmToolCallFailedError):
             raise
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
@@ -174,6 +182,7 @@ class GroqProvider(LlmProvider):
         return StepResult(
             text=message.get("content") or None,
             tool_calls=[_from_groq_tool_call(call) for call in message.get("tool_calls") or []],
+            call=_call_info(response, data),
         )
 
     async def list_models(self, api_key: str) -> list[str]:
@@ -275,16 +284,79 @@ def _raise_for_tool_error(response: httpx.Response) -> None:
         return
     message = str(error.get("message", "")).strip()
     if error.get("code") == "tool_use_failed":
-        raise LlmToolCallFailedError(message or "The model produced an invalid tool call")
+        raise _with_call(LlmToolCallFailedError(message or "The model produced an invalid tool call"), response)
     lowered = message.lower()
     if "tool" in lowered and any(marker in lowered for marker in _UNSUPPORTED_MARKERS):
         raise LlmToolsUnsupportedError(message)
+
+
+# Más que esto no es un límite de uso, es un dato que no entendemos.
+_MAX_SECONDS = 31 * 86400
+_DURATION = re.compile(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?")
+
+
+def _seconds(duration: str | None) -> float | None:
+    """«2m59.56s», «7.66s» o «120ms» a segundos; None si falta o no se entiende."""
+    match = _DURATION.fullmatch((duration or "").strip())
+    if not match or not any(match.groups()):
+        return None
+    days, hours, minutes, amount, unit = match.groups()
+    seconds = float(amount or 0) / (1000 if unit == "ms" else 1)
+    total = int(days or 0) * 86400 + int(hours or 0) * 3600 + int(minutes or 0) * 60 + seconds
+    return total if total <= _MAX_SECONDS else None
+
+
+def _daily_limits(headers: httpx.Headers) -> DailyLimits | None:
+    # Las cabeceras «-requests» de Groq son siempre las del día; las «-tokens», las del minuto.
+    try:
+        total = int(headers["x-ratelimit-limit-requests"])
+        remaining = int(headers["x-ratelimit-remaining-requests"])
+    except (KeyError, ValueError):
+        return None
+    reset = _seconds(headers.get("x-ratelimit-reset-requests"))
+    if reset is None or total < 0 or remaining < 0:
+        return None
+    return DailyLimits(total, remaining, reset)
+
+
+def _retry_after(headers: httpx.Headers) -> float | None:
+    try:
+        seconds = float(headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    return seconds if math.isfinite(seconds) and 0 <= seconds <= _MAX_SECONDS else None
+
+
+def _token_usage(data: Any) -> TokenUsage | None:
+    try:
+        usage = data["usage"]
+        details = usage.get("prompt_tokens_details") or {}
+        return TokenUsage(
+            input=int(usage["prompt_tokens"]),
+            cached=int(details.get("cached_tokens") or 0),
+            output=int(usage["completion_tokens"]),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def _call_info(response: httpx.Response, data: Any = None) -> CallInfo:
+    return CallInfo(
+        usage=_token_usage(data),
+        limits=_daily_limits(response.headers),
+        retry_after=_retry_after(response.headers) if response.status_code == 429 else None,
+    )
+
+
+def _with_call(error: LlmProviderError, response: httpx.Response) -> LlmProviderError:
+    error.call = _call_info(response)
+    return error
 
 
 def _raise_for_provider_status(response: httpx.Response) -> None:
     if response.status_code == 401:
         raise LlmInvalidCredentialsError("Provider rejected the API key")
     if response.status_code == 429:
-        raise LlmRateLimitedError("Provider rate limit or quota reached")
+        raise _with_call(LlmRateLimitedError("Provider rate limit or quota reached"), response)
     if response.is_error:
         raise LlmProviderUnavailableError(f"Provider returned HTTP {response.status_code}")

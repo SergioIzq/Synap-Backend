@@ -23,6 +23,9 @@ public sealed record AgentTool(string Name, string Description, JsonElement Para
 
 public sealed record AgentStepResult(AgentStepStatus Status, string? Text, IReadOnlyList<AgentToolCall> ToolCalls)
 {
+    /// <summary>Consumo, límites y espera que comunicó el proveedor.</summary>
+    public LlmCallInfo? Call { get; init; }
+
     public static AgentStepResult Failed(AgentStepStatus status) => new(status, null, []);
 }
 

@@ -15,17 +15,20 @@ public sealed class DeleteGroqApiKeyCommandHandler : ICommandHandler<DeleteGroqA
     private readonly IUserWriteRepository _userWriteRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
+    private readonly IAiUsageRepository _aiUsage;
     private readonly AiOptions _aiOptions;
 
     public DeleteGroqApiKeyCommandHandler(
         IUserWriteRepository userWriteRepository,
         IUnitOfWork unitOfWork,
         IUserContext userContext,
+        IAiUsageRepository aiUsage,
         IOptions<AiOptions> aiOptions)
     {
         _userWriteRepository = userWriteRepository;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
+        _aiUsage = aiUsage;
         _aiOptions = aiOptions.Value;
     }
 
@@ -38,6 +41,8 @@ public sealed class DeleteGroqApiKeyCommandHandler : ICommandHandler<DeleteGroqA
         }
 
         user.ClearGroqApiKey();
+        // Los límites vistos son de la cuenta de Groq de la clave anterior.
+        await _aiUsage.ClearLimitsAsync(user.Id.Value, cancellationToken);
         _userWriteRepository.Update(user);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

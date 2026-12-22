@@ -15,6 +15,11 @@
     <PackageReference Include="SergioIzq.AspNetCore.Kernel" Version="0.2.6" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- La traducción a SQL de una consulta se prueba sin base de datos. -->
+    <InternalsVisibleTo Include="Synap.UnitTests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

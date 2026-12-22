@@ -287,7 +287,7 @@ public sealed class SetAreaArchivedCommandHandler : ICommandHandler<SetAreaArchi
 }
 
 /// <summary>
-/// Solo un elemento sin hijos ni tareas, archivados o no; sus notas quedan sin elemento por la FK
+/// Solo un elemento sin hijos, tareas ni objetivos, archivados o conseguidos incluidos; sus notas quedan sin elemento por la FK
 /// (specs/ambitos «Borrar un elemento vacío»).
 /// </summary>
 public sealed record DeleteAreaCommand(Guid AreaId) : ICommand;

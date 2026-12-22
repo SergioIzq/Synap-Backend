@@ -60,7 +60,8 @@ public sealed class AreaWriteRepository : AbsWriteRepository<Area, AreaId>, IAre
     {
         var id = AreaId.CreateFromDatabase(areaId);
         return await Context.Set<Area>().AnyAsync(a => a.ParentId == id, cancellationToken)
-            || await Context.Set<WorkTask>().AnyAsync(t => t.AreaId == id, cancellationToken);
+            || await Context.Set<WorkTask>().AnyAsync(t => t.AreaId == id, cancellationToken)
+            || await Context.Set<Goal>().AnyAsync(g => g.AreaId == id, cancellationToken);
     }
 }
 

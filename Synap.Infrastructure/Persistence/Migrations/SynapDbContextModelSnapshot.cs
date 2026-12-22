@@ -387,6 +387,74 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("task_checklist_items", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.Goal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("AchievedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("achieved_at");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<decimal?>("CurrentValue")
+                        .HasPrecision(11, 2)
+                        .HasColumnType("numeric(11,2)")
+                        .HasColumnName("current_value");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Measure")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("measure");
+
+                    b.Property<decimal?>("StartValue")
+                        .HasPrecision(11, 2)
+                        .HasColumnType("numeric(11,2)")
+                        .HasColumnName("start_value");
+
+                    b.Property<DateOnly?>("TargetDate")
+                        .HasColumnType("date")
+                        .HasColumnName("target_date");
+
+                    b.Property<decimal?>("TargetValue")
+                        .HasPrecision(11, 2)
+                        .HasColumnType("numeric(11,2)")
+                        .HasColumnName("target_value");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("idx_goals_area_id");
+
+                    b.ToTable("goals", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.Habit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -935,6 +1003,43 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.Goal", b =>
+                {
+                    b.HasOne("Synap.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Synap.Domain.GoalTask", "Tasks", b1 =>
+                        {
+                            b1.Property<Guid>("goal_id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("TaskId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("task_id");
+
+                            b1.HasKey("goal_id", "TaskId");
+
+                            b1.HasIndex("TaskId")
+                                .HasDatabaseName("idx_goal_tasks_task_id");
+
+                            b1.ToTable("goal_tasks", (string)null);
+
+                            b1.HasOne("Synap.Domain.WorkTask", null)
+                                .WithMany()
+                                .HasForeignKey("TaskId")
+                                .OnDelete(DeleteBehavior.Cascade)
+                                .IsRequired();
+
+                            b1.WithOwner()
+                                .HasForeignKey("goal_id");
+                        });
+
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("Synap.Domain.Habit", b =>

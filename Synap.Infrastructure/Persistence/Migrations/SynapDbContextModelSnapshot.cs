@@ -506,6 +506,47 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("habits", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.JournalEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<short?>("Mood")
+                        .HasColumnType("smallint")
+                        .HasColumnName("mood");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("text");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Day")
+                        .IsUnique()
+                        .HasDatabaseName("ux_journal_entries_user_id_day");
+
+                    b.ToTable("journal_entries", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1068,6 +1109,15 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Checks");
+                });
+
+            modelBuilder.Entity("Synap.Domain.JournalEntry", b =>
+                {
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>

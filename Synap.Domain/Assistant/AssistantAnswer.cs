@@ -89,4 +89,7 @@ public enum AssistantActionType
 
     /// <summary>Lectura del calendario: solo un texto con el intervalo, sin enlace ni eventos (calendar-integration).</summary>
     [JsonStringEnumMemberName("calendarRead")] CalendarRead,
+
+    /// <summary>Lectura del diario: solo el periodo o las palabras buscadas, sin texto de ninguna entrada (diario).</summary>
+    [JsonStringEnumMemberName("journalRead")] JournalRead,
 }

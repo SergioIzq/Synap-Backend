@@ -328,3 +328,13 @@ def test_reading_the_calendar_is_named_too(reason):
 
     assert "read the user's calendar" in text
     assert "never say what is or is not on it" in text
+
+
+@pytest.mark.parametrize("reason", ["scope", "model"])
+def test_reading_the_diary_is_named_too(reason):
+    """diario tarea 1.8 - sin la herramienta, el modelo no puede decir qué hay en el diario."""
+    text = ACTIONS_UNAVAILABLE_INSTRUCTIONS[reason]
+
+    assert "or their diary" in text
+    assert "or in the diary" in text
+    assert "Diario page" in text

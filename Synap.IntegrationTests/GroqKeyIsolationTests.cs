@@ -130,7 +130,7 @@ public class GroqKeyIsolationTests
             _protector,
             new NoteWriteRepository(context),
             new MemoryEntryReadRepository(context),
-            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance));
+            new AssistantAgent(ai, new UnusedSender(), new NoteReadRepository(new TestDbConnectionFactory(_fixture.ConnectionString)), new CalendarReaderFake(), new Synap.Infrastructure.Persistence.Data.Journal.JournalRepository(context), Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantAgent>.Instance));
 
     private sealed class UnusedSender : MediatR.ISender
     {

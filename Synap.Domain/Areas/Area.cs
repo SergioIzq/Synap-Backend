@@ -36,7 +36,7 @@ public sealed class Area : AbsEntity<AreaId>
     public static readonly Error ArchivedDestination = Error.Validation("No se puede mover a un elemento archivado.");
     public static readonly Error CyclicMove = Error.Validation("No se puede mover un elemento dentro de sí mismo ni de uno de sus descendientes.");
     public static readonly Error InvalidOrder = Error.Validation("El nuevo orden debe incluir exactamente a todos los elementos visibles de ese nivel.");
-    public static readonly Error HasContent = Error.Validation("El elemento tiene contenido (elementos o tareas). Puedes archivarlo en lugar de borrarlo.");
+    public static readonly Error HasContent = Error.Validation("El elemento tiene contenido (elementos, tareas u objetivos). Puedes archivarlo en lugar de borrarlo.");
 
     private List<string>? _levelNames;
 

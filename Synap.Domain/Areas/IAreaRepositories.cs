@@ -17,7 +17,7 @@ public interface IAreaWriteRepository : IWriteRepository<Area, AreaId>
     /// <summary>Tracked: todos los hijos de un padre (null para los ámbitos), archivados incluidos.</summary>
     Task<IReadOnlyList<Area>> SiblingsAsync(Guid userId, Guid? parentId, CancellationToken cancellationToken = default);
 
-    /// <summary>Si tiene hijos o tareas, archivados o no.</summary>
+    /// <summary>Si tiene hijos, tareas u objetivos, archivados o conseguidos incluidos.</summary>
     Task<bool> HasContentAsync(Guid areaId, CancellationToken cancellationToken = default);
 }
 

@@ -45,7 +45,7 @@ public class AskAssistantQueryHandlerTests
             new CreateNoteCommandHandler(_notes, tags, unitOfWork, context, new NoopJobQueue()),
             new AddTagCommandHandler(_notes, tags, unitOfWork, context),
             new AddMemoryEntryCommandHandler(_memory, unitOfWork, context));
-        var agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, NullLogger<AssistantAgent>.Instance);
+        var agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), NullLogger<AssistantAgent>.Instance);
         return new(_ai, context, _users, _protector, _notes, _memory, agent);
     }
 

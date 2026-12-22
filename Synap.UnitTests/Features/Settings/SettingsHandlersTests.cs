@@ -269,7 +269,7 @@ public class SettingsHandlersTests
             new CreateNoteCommandHandler(notes, new Assistant.FakeTagRepository(), _unitOfWork, _context, new Assistant.NoopJobQueue()),
             new AddTagCommandHandler(notes, new Assistant.FakeTagRepository(), _unitOfWork, _context),
             new AddMemoryEntryCommandHandler(memory, _unitOfWork, _context));
-        return new(_ai, _context, _users, _protector, notes, memory, new AssistantAgent(_ai, sender, new Assistant.NotesView(notes), new Briefing.FakeCalendarReader(), NullLogger<AssistantAgent>.Instance));
+        return new(_ai, _context, _users, _protector, notes, memory, new AssistantAgent(_ai, sender, new Assistant.NotesView(notes), new Briefing.FakeCalendarReader(), new Journal.FakeJournalRepository(), NullLogger<AssistantAgent>.Instance));
     }
 
     [Fact]

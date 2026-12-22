@@ -17,6 +17,7 @@ internal static class AgentTools
     public const string Remember = "remember";
     public const string SetReminder = "set_reminder";
     public const string GetCalendarEvents = "get_calendar_events";
+    public const string ReadJournal = "read_journal";
 
     public const int MaxSearchLimit = 8;
 
@@ -28,6 +29,12 @@ internal static class AgentTools
 
     /// <summary>La descripción de un evento se recorta: la escribe quien manda la invitación (design.md Decisión 10).</summary>
     public const int MaxEventDescriptionChars = 500;
+
+    /// <summary>Entradas de diario que se devuelven al modelo en una lectura (diario design.md D4).</summary>
+    public const int MaxJournalEntries = 31;
+
+    /// <summary>Texto de diario que se devuelve al modelo en una lectura, sumando todas las entradas.</summary>
+    public const int MaxJournalChars = 12_000;
 
     public static readonly IReadOnlyList<AgentTool> All =
     [
@@ -99,6 +106,17 @@ internal static class AgentTools
               "range": {"type": "string", "description": "The period in the user's own words and nothing else: \"hoy\", \"mañana\", \"el viernes\", \"esta semana\", \"la semana que viene\", \"este mes\", \"próximos 30 días\". Do not work out dates yourself. To find the next occurrence of something, use \"próximos 30 días\" with a query."},
               "query": {"type": "string", "description": "Optional words that must appear in the event title, e.g. \"sprint\" or \"dentista\"."},
               "area": {"type": "string", "description": "Only when the user names one of their life areas (ámbitos), e.g. \"Montrel\", \"Universidad\" or \"trabajo\": that name, as they said it. Leave it out to read all their calendars."}
+            }}
+            """),
+        // El periodo con las palabras del usuario: lo resuelve JournalRangeWording, que mira hacia atrás.
+        Tool(ReadJournal,
+            "Read the user's personal diary: what they wrote about their own days, with an optional mood. Read-only. "
+            + "Use it only when they ask what they did, lived or felt, when something happened to them, or about their diary; "
+            + "for what they know or have written down as notes use search_notes. Give a range, a query or both.",
+            """
+            {"type": "object", "additionalProperties": false, "properties": {
+              "range": {"type": "string", "description": "The period in the user's own words and nothing else: \"ayer\", \"el viernes\", \"la semana pasada\", \"este mes\", \"noviembre\", \"últimos 10 días\", \"3 de noviembre\". Do not work out dates yourself. Leave it out to look through the whole diary with a query."},
+              "query": {"type": "string", "description": "A word, or a few together, that must appear literally in the entry, e.g. \"dentista\". One key word finds more than a phrase."}
             }}
             """),
     ];

@@ -78,7 +78,7 @@ public static class CalendarRangeWording
     }
 
     /// <summary>Minúsculas, sin acentos ni espacios repetidos ni puntuación final.</summary>
-    private static string Fold(string? wording)
+    internal static string Fold(string? wording)
     {
         if (string.IsNullOrWhiteSpace(wording))
         {

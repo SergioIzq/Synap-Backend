@@ -468,14 +468,20 @@ internal sealed class FakeAreas : IAreaReadRepository
 {
     private readonly List<AreaNode> _nodes = [];
 
-    public void Add(Guid id, string name) => _nodes.Add(new AreaNode(id, null, name, null, null, null, null, 0, 0, 0, 0));
+    private readonly HashSet<Guid> _archived = [];
+
+    public void Add(Guid id, string name, bool archived = false)
+    {
+        _nodes.Add(new AreaNode(id, null, name, null, null, null, null, 0, 0, 0, 0));
+        if (archived) _archived.Add(id);
+    }
 
     public Task<IReadOnlyList<AreaNode>> TreeAsync(Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<AreaNode>>(_nodes);
 
     public Task<AreaLineage?> LineageAsync(Guid userId, Guid areaId, CancellationToken cancellationToken = default)
         => Task.FromResult(_nodes.FirstOrDefault(n => n.Id == areaId) is { } node
-            ? new AreaLineage([new AreaCrumb(node.Id, node.Name, null, null)], false)
+            ? new AreaLineage([new AreaCrumb(node.Id, node.Name, null, null)], _archived.Contains(areaId))
             : null);
 
     public Task<IReadOnlyList<ArchivedArea>> ArchivedAsync(Guid userId, CancellationToken cancellationToken = default)

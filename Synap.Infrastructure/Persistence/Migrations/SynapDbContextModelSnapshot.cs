@@ -955,6 +955,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("due_date");
 
+                    b.Property<short?>("EstimatedMinutes")
+                        .HasColumnType("smallint")
+                        .HasColumnName("estimated_minutes");
+
                     b.Property<DateTime>("FechaCreacion")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp without time zone")

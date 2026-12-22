@@ -21,7 +21,8 @@ public sealed record CreateTaskCommand(
     string? Priority = null,
     DateOnly? DueDate = null,
     IReadOnlyList<string>? Checklist = null,
-    string? Recurrence = null) : ICommand<Guid>;
+    string? Recurrence = null,
+    int? EstimatedMinutes = null) : ICommand<Guid>;
 
 public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand, Guid>
 {
@@ -47,7 +48,7 @@ public sealed class CreateTaskCommandHandler : ICommandHandler<CreateTaskCommand
             return Result.Failure<Guid>(area.Error);
         }
 
-        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist, request.Recurrence);
+        var task = WorkTask.Create(area.Value, request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Checklist, request.Recurrence, request.EstimatedMinutes);
         if (task.IsFailure)
         {
             return Result.Failure<Guid>(task.Error);
@@ -71,7 +72,8 @@ public sealed record TaskOccurrence(Guid Id, DateOnly DueDate);
 
 /// <summary>
 /// Todos los campos de una tarea, con la misma validación que la creación. Una
-/// <paramref name="Recurrence"/> null deja la tarea sin repetición.
+/// <paramref name="Recurrence"/> null deja la tarea sin repetición, y un
+/// <paramref name="EstimatedMinutes"/> null, sin duración estimada.
 /// </summary>
 public sealed record UpdateTaskCommand(
     Guid TaskId,
@@ -80,7 +82,8 @@ public sealed record UpdateTaskCommand(
     string? Status,
     string? Priority,
     DateOnly? DueDate,
-    string? Recurrence = null) : ICommand<TaskStatusChange>;
+    string? Recurrence = null,
+    int? EstimatedMinutes = null) : ICommand<TaskStatusChange>;
 
 public sealed class UpdateTaskCommandHandler : ICommandHandler<UpdateTaskCommand, TaskStatusChange>
 {
@@ -112,7 +115,7 @@ public sealed class UpdateTaskCommandHandler : ICommandHandler<UpdateTaskCommand
 
         var now = DateTime.UtcNow;
         var today = await TaskOutcomes.TodayAsync(_userReadRepository, userId, now, cancellationToken);
-        var edited = task.Edit(request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Recurrence, now, today);
+        var edited = task.Edit(request.Title, request.Description, request.Status, request.Priority, request.DueDate, request.Recurrence, now, today, request.EstimatedMinutes);
         if (edited.IsFailure)
         {
             return Result.Failure<TaskStatusChange>(edited.Error);

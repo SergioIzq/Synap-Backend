@@ -37,7 +37,11 @@ public sealed record CalendarEventDto(
     string? CalendarId,
     Guid? AreaId,
     string? AreaName,
-    string Color);
+    string Color,
+    CalendarEventBlockDto? Block = null);
+
+/// <summary>La tarea de un evento que es un bloque de tiempo, y si se puede mover desde Synap.</summary>
+public sealed record CalendarEventBlockDto(Guid EventId, Guid TaskId, bool TaskDone, bool Movable);
 
 public sealed record CalendarEventsResponse(
     IReadOnlyList<CalendarEventDto> Events,
@@ -98,6 +102,7 @@ public sealed record GetCalendarEventsQuery(DateTime FromUtc, DateTime ToUtc, Gu
 public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEventsQuery, CalendarEventsResponse>
 {
     private readonly ICalendarReader _reader;
+    private readonly ITimeBlockRepository _blocks;
     private readonly IUserContext _userContext;
 
     public static readonly Error IntervalTooLong =
@@ -106,9 +111,10 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
     public static readonly Error InvalidInterval =
         Error.Validation("El inicio tiene que ser anterior al fin.");
 
-    public GetCalendarEventsQueryHandler(ICalendarReader reader, IUserContext userContext)
+    public GetCalendarEventsQueryHandler(ICalendarReader reader, ITimeBlockRepository blocks, IUserContext userContext)
     {
         _reader = reader;
+        _blocks = blocks;
         _userContext = userContext;
     }
 
@@ -130,13 +136,21 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
         var read = await _reader.ListEventsAsync(
             userId, request.FromUtc, request.ToUtc, GetCalendarEventsQuery.MaxEvents, request.AreaId, cancellationToken);
 
+        // Un evento solo es un bloque si su tarea existe y es del usuario (bloques-de-tiempo D1).
+        var taskIds = read is CalendarReadResult.Ok ok
+            ? ok.Events.Select(e => e.Block?.TaskId).OfType<Guid>().Distinct().ToList()
+            : [];
+        var tasksDone = taskIds.Count == 0
+            ? new Dictionary<Guid, bool>()
+            : await _blocks.OwnedTasksDoneAsync(userId, taskIds, cancellationToken);
+
         return read switch
         {
             CalendarReadResult.NotConnected =>
                 Result.Success(new CalendarEventsResponse([], null, false, false)),
             CalendarReadResult.Ok(var events, var state) =>
                 Result.Success(new CalendarEventsResponse(
-                    events.Select(ToDto).ToList(),
+                    events.Select(e => ToDto(e, tasksDone, DateTime.UtcNow)).ToList(),
                     state.LastSyncedAt,
                     state.NeedsReconnect,
                     state.SyncFailing)),
@@ -144,7 +158,7 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
         };
     }
 
-    private static CalendarEventDto ToDto(CalendarEvent e) => new(
+    private static CalendarEventDto ToDto(CalendarEvent e, IReadOnlyDictionary<Guid, bool> tasksDone, DateTime nowUtc) => new(
         e.Title,
         e.StartUtc,
         e.IsAllDay ? null : e.EndUtc,
@@ -156,5 +170,8 @@ public sealed class GetCalendarEventsQueryHandler : IQueryHandler<GetCalendarEve
         e.Calendar?.CalendarId.ToString(),
         e.Area?.Id,
         e.Area?.Name,
-        e.Calendar?.Color ?? "#3b82f6");
+        e.Calendar?.Color ?? "#3b82f6",
+        e.Block is { } block && tasksDone.TryGetValue(block.TaskId, out var done)
+            ? new CalendarEventBlockDto(block.EventId, block.TaskId, done, TimeBlock.IsMovable(e.IsRecurring, e.IsAllDay, e.EndUtc, nowUtc))
+            : null);
 }

@@ -4,7 +4,7 @@ namespace Synap.Infrastructure.Services.Calendar;
 
 /// <summary>
 /// Las operaciones CalDAV que necesita la sincronización (calendar-store-and-view design.md
-/// Decisión 3). Todas son de lectura: Synap nunca cambia nada en el servidor. Ninguna lanza por un
+/// Decisión 3). Todas son de lectura: sincronizar nunca cambia nada en el servidor. Ninguna lanza por un
 /// fallo del servidor; lo devuelven como <see cref="CalDavResult{T}"/>.
 /// </summary>
 public interface ICalDavSyncClient
@@ -30,6 +30,41 @@ public interface ICalDavSyncClient
     /// <summary>`PROPFIND Depth: 1` de `getetag`: los recursos del calendario y su versión.</summary>
     Task<CalDavResult<IReadOnlyList<RemoteETag>>> ListETagsAsync(
         Uri calendar, CalendarCredentials.CalDav credentials, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Lo único que Synap escribe en un servidor CalDAV: los bloques de tiempo que pide el usuario
+/// (bloques-de-tiempo design.md D2). Siempre con condición, y nunca lanza por un fallo del servidor.
+/// </summary>
+public interface ICalDavWriteClient
+{
+    /// <summary>Con <paramref name="etag"/> null crea el recurso solo si no existe; con él, sustituye esa versión.</summary>
+    Task<CalDavWriteResult> PutAsync(
+        Uri resource, CalendarCredentials.CalDav credentials, string ics, string? etag, CancellationToken cancellationToken);
+
+    /// <summary>Borra el recurso solo si sigue en esa versión.</summary>
+    Task<CalDavWriteResult> DeleteAsync(
+        Uri resource, CalendarCredentials.CalDav credentials, string etag, CancellationToken cancellationToken);
+}
+
+public enum CalDavWriteResult
+{
+    Ok,
+
+    /// <summary>`401`: las credenciales ya no sirven.</summary>
+    Rejected,
+
+    /// <summary>`403` o `405`: ese calendario no admite escritura.</summary>
+    ReadOnly,
+
+    /// <summary>`412`: al crear, ya existía; al cambiar o borrar, hay otra versión en el servidor.</summary>
+    Conflict,
+
+    /// <summary>`404` o `410`: el recurso ya no está.</summary>
+    Gone,
+
+    /// <summary>Red, tiempo agotado u otro error. No se sabe si el cambio llegó a aplicarse.</summary>
+    Failed,
 }
 
 /// <summary>Lo que respondió el servidor, sin excepciones.</summary>

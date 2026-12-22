@@ -28,4 +28,24 @@ public static class CalendarErrors
 
     public static readonly Error NoCalendar =
         Error.Validation("Las credenciales son válidas, pero no se ha encontrado ningún calendario de eventos en esa cuenta.");
+
+    // ---- Bloques de tiempo (bloques-de-tiempo design.md D5) ----
+
+    public static readonly Error NotConnected =
+        Error.Validation("Conecta tu calendario en Configuración para reservar tiempo.");
+
+    public static readonly Error NeedsReconnect =
+        Error.Validation("Tu calendario ha dejado de aceptar la contraseña guardada. Vuelve a conectarlo en Configuración.");
+
+    public static readonly Error ReadOnlyCalendar =
+        Error.Validation("Ese calendario no permite añadir ni cambiar eventos. Elige otro.");
+
+    public static readonly Error WriteUnreachable =
+        Error.Validation("No se ha podido contactar con tu calendario. Inténtalo de nuevo en un momento.");
+
+    public static readonly Error SyncInProgress =
+        Error.Validation("Tu calendario se está sincronizando. Inténtalo de nuevo en unos segundos.");
+
+    public static readonly Error ChangedInCalendar =
+        Error.Validation("Ese bloque ha cambiado en tu calendario. Revisa la versión nueva e inténtalo otra vez.");
 }

@@ -12,13 +12,13 @@ namespace Synap.Infrastructure.Services.Calendar;
 /// <summary>
 /// El cliente CalDAV: descubre el home al conectar y hace las lecturas de la sincronización
 /// (calendar-store-and-view design.md Decisión 3). Las peticiones son nuestras porque son pocas y
-/// fijas (PROPFIND y tres REPORT); el iCalendar se guarda tal cual y lo lee Ical.Net después.
+/// fijas (PROPFIND, tres REPORT, y PUT y DELETE para los bloques de tiempo); el iCalendar se guarda tal cual y lo lee Ical.Net después.
 ///
 /// La defensa contra SSRF está en el handler del <see cref="HttpClient"/> (calendar-integration
 /// design.md Decisión 5). Aquí se exige HTTPS, no se siguen redirecciones a otro host y se limita
 /// el tamaño de cada respuesta. Nunca se registra ni se devuelve el cuerpo de una respuesta.
 /// </summary>
-public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
+public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavWriteClient, ICalDavDiscovery
 {
     /// <summary>Tamaño máximo de una respuesta; un lote de multiget cabe de sobra.</summary>
     public const int MaxResponseBytes = 4 * 1024 * 1024;
@@ -255,6 +255,57 @@ public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
         return new CalDavResult<IReadOnlyList<RemoteETag>>.Ok(etags);
     }
 
+    // ---- Escritura de bloques de tiempo ----
+
+    public Task<CalDavWriteResult> PutAsync(
+        Uri resource, CalendarCredentials.CalDav credentials, string ics, string? etag, CancellationToken cancellationToken)
+        => WriteAsync(HttpMethod.Put, resource, credentials, ics, etag, cancellationToken);
+
+    public Task<CalDavWriteResult> DeleteAsync(
+        Uri resource, CalendarCredentials.CalDav credentials, string etag, CancellationToken cancellationToken)
+        => WriteAsync(HttpMethod.Delete, resource, credentials, null, etag, cancellationToken);
+
+    private async Task<CalDavWriteResult> WriteAsync(
+        HttpMethod method, Uri resource, CalendarCredentials.CalDav credentials, string? ics, string? etag, CancellationToken cancellationToken)
+    {
+        var answer = await ExchangeAsync(
+            method, resource, credentials,
+            request =>
+            {
+                // Sin validar: hay servidores que dan el ETag sin comillas.
+                request.Headers.TryAddWithoutValidation(
+                    etag is null ? "If-None-Match" : "If-Match",
+                    etag is null ? "*" : etag.Contains('"') ? etag : $"\"{etag}\"");
+                if (ics is not null)
+                {
+                    request.Content = new StringContent(ics, Encoding.UTF8, "text/calendar");
+                }
+            },
+            (url, response) => Task.FromResult<Answer>(response.IsSuccessStatusCode
+                ? new Answer.Ok(url, string.Empty)
+                : new Answer.Refused(response.StatusCode)),
+            cancellationToken);
+
+        switch (answer)
+        {
+            case Answer.Ok:
+                return CalDavWriteResult.Ok;
+            case Answer.Refused { Status: HttpStatusCode.Unauthorized }:
+                return CalDavWriteResult.Rejected;
+            case Answer.Refused { Status: HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed }:
+                return CalDavWriteResult.ReadOnly;
+            case Answer.Refused { Status: HttpStatusCode.PreconditionFailed }:
+                return CalDavWriteResult.Conflict;
+            case Answer.Refused { Status: HttpStatusCode.NotFound or HttpStatusCode.Gone }:
+                return CalDavWriteResult.Gone;
+            default:
+                _logger.LogWarning(
+                    "No se pudo escribir un bloque de tiempo: {Cause}",
+                    answer is Answer.Refused refused ? $"CalDAV: HTTP {(int)refused.Status}" : (answer as Answer.Failed)?.Cause);
+                return CalDavWriteResult.Failed;
+        }
+    }
+
     // ---- Descubrimiento ----
 
     public async Task<CalDavDiscoveryResult> DiscoverAsync(
@@ -475,6 +526,9 @@ public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
 
         public sealed record TooLarge : Answer;
 
+        /// <summary>El estado de una escritura que no salió bien.</summary>
+        public sealed record Refused(HttpStatusCode Status) : Answer;
+
         public sealed record Failed(string Category, string Cause) : Answer;
     }
 
@@ -490,14 +544,53 @@ public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
     private static CalDavResult<T> Invalid<T>(string cause) =>
         new CalDavResult<T>.Failed(CalendarSyncErrors.InvalidResponse, $"CalDAV: {cause}");
 
+    /// <summary>Una lectura WebDAV: el XML que se pide y la respuesta entera.</summary>
+    private Task<Answer> SendAsync(
+        HttpMethod method, Uri url, CalendarCredentials.CalDav credentials, string body, string depth,
+        CancellationToken cancellationToken)
+        => ExchangeAsync(
+            method, url, credentials,
+            request =>
+            {
+                request.Content = new StringContent(body, Encoding.UTF8, "application/xml");
+                request.Headers.Add("Depth", depth);
+            },
+            (current, response) => ReadAnswerAsync(current, response, cancellationToken),
+            cancellationToken);
+
+    private static async Task<Answer> ReadAnswerAsync(Uri current, HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        // Un token caducado llega como `403` o `409` con la precondición `valid-sync-token`
+        // (RFC 6578, 3.2); solo se mira si está, sin guardar ni registrar el cuerpo.
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict
+            && await ReadLimitedAsync(response, cancellationToken) is { } error
+            && error.Contains("valid-sync-token", StringComparison.Ordinal))
+        {
+            return new Answer.TokenInvalid();
+        }
+
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return new Answer.Rejected();
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return new Answer.Failed(CalendarSyncErrors.ServerError, $"CalDAV: HTTP {(int)response.StatusCode}");
+        }
+
+        var text = await ReadLimitedAsync(response, cancellationToken);
+        return text is null ? new Answer.TooLarge() : new Answer.Ok(current, text);
+    }
+
     /// <summary>
     /// Envía la petición siguiendo como mucho <see cref="MaxRedirects"/> redirecciones, solo dentro
     /// del mismo host y siempre por HTTPS, y lee la respuesta con un tamaño máximo. Nunca lanza por
     /// un fallo del servidor ni registra su cuerpo.
     /// </summary>
-    private async Task<Answer> SendAsync(
-        HttpMethod method, Uri url, CalendarCredentials.CalDav credentials, string body, string depth,
-        CancellationToken cancellationToken)
+    private async Task<Answer> ExchangeAsync(
+        HttpMethod method, Uri url, CalendarCredentials.CalDav credentials, Action<HttpRequestMessage> prepare,
+        Func<Uri, HttpResponseMessage, Task<Answer>> read, CancellationToken cancellationToken)
     {
         var current = url;
 
@@ -510,11 +603,8 @@ public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
                     return new Answer.Failed(CalendarSyncErrors.Unreachable, "CalDAV sin HTTPS");
                 }
 
-                using var request = new HttpRequestMessage(method, current)
-                {
-                    Content = new StringContent(body, Encoding.UTF8, "application/xml"),
-                };
-                request.Headers.Add("Depth", depth);
+                using var request = new HttpRequestMessage(method, current);
+                prepare(request);
                 request.Headers.Authorization = new AuthenticationHeaderValue(
                     "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials.Username}:{credentials.Password}")));
 
@@ -537,27 +627,7 @@ public sealed class CalDavCalendarClient : ICalDavSyncClient, ICalDavDiscovery
                     continue;
                 }
 
-                // Un token caducado llega como `403` o `409` con la precondición `valid-sync-token`
-                // (RFC 6578, 3.2); solo se mira si está, sin guardar ni registrar el cuerpo.
-                if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict
-                    && await ReadLimitedAsync(response, cancellationToken) is { } error
-                    && error.Contains("valid-sync-token", StringComparison.Ordinal))
-                {
-                    return new Answer.TokenInvalid();
-                }
-
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    return new Answer.Rejected();
-                }
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    return new Answer.Failed(CalendarSyncErrors.ServerError, $"CalDAV: HTTP {(int)response.StatusCode}");
-                }
-
-                var text = await ReadLimitedAsync(response, cancellationToken);
-                return text is null ? new Answer.TooLarge() : new Answer.Ok(current, text);
+                return await read(current, response);
             }
 
             return new Answer.Failed(CalendarSyncErrors.ServerError, "CalDAV: demasiadas redirecciones");

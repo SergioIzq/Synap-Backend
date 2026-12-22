@@ -4,6 +4,7 @@ using SergioIzq.AspNetCore.Kernel.Controllers;
 using Synap.Application.Features.Calendar;
 using Synap.Application.Features.Calendar.Commands;
 using Synap.Application.Features.Calendar.Queries;
+using Synap.Application.Features.Calendar.TimeBlocks;
 
 namespace Synap.Api.Controllers;
 
@@ -71,6 +72,21 @@ public class CalendarController : AbsController
 
         return await SendAndHandleAsync(new EnqueueCalendarSyncCommand());
     }
+
+    /// <summary>
+    /// Cambia la hora de un bloque de tiempo en el servidor. Un evento que no es un bloque de una
+    /// tarea del usuario responde 404 (bloques-de-tiempo design.md D6).
+    /// </summary>
+    [HttpPut("blocks/{eventId:guid}")]
+    public async Task<IActionResult> MoveBlock(Guid eventId, [FromBody] MoveBlockRequest request)
+        => await SendAndHandleAsync(new MoveTimeBlockCommand(eventId, request.StartUtc.UtcDateTime, request.EndUtc.UtcDateTime));
+
+    /// <summary>Quita un bloque de tiempo del calendario del usuario. La tarea no cambia.</summary>
+    [HttpDelete("blocks/{eventId:guid}")]
+    public async Task<IActionResult> RemoveBlock(Guid eventId)
+        => await SendAndHandleAsync(new RemoveTimeBlockCommand(eventId));
+
+    public sealed record MoveBlockRequest(DateTimeOffset StartUtc, DateTimeOffset EndUtc);
 
     public sealed record PatchCalendarRequest(string? AreaId, string? Color, bool? Enabled);
 }

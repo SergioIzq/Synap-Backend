@@ -97,7 +97,7 @@ public sealed class CalendarReader : ICalendarReader
             .Where(e => e.EndsAtUtc == null ? e.IsRecurring || e.StartsAtUtc >= from : e.EndsAtUtc >= from)
             .OrderBy(e => e.StartsAtUtc)
             .Take(MaxCandidates)
-            .Select(e => new { e.CalendarId, e.Ics })
+            .Select(e => new { e.Id, e.CalendarId, e.Uid, e.Ics })
             .ToListAsync(cancellationToken);
 
         var events = new List<CalendarEvent>();
@@ -106,12 +106,13 @@ public sealed class CalendarReader : ICalendarReader
         {
             var calendar = shown[candidate.CalendarId];
             var source = new CalendarEventSource(calendar.Id.Value, calendar.DisplayName, calendar.EffectiveColor, AreaOf(calendar));
+            var block = TimeBlock.TaskOf(candidate.Uid) is { } taskId ? new CalendarEventBlock(candidate.Id.Value, taskId) : null;
 
             try
             {
                 events.AddRange(IcsOccurrences
                     .Expand(candidate.Ics, connection.AccountLabel, timezone, fromUtc, toUtc)
-                    .Select(e => e with { Calendar = source }));
+                    .Select(e => e with { Calendar = source, Block = block }));
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using SergioIzq.AspNetCore.Kernel.Controllers;
+using Synap.Application.Features.Calendar.TimeBlocks;
 using Synap.Application.Features.Tasks;
 
 namespace Synap.Api.Controllers;
@@ -72,6 +73,22 @@ public class TasksController : AbsController
     [HttpDelete("{id:guid}/checklist/{itemId:guid}")]
     public async Task<IActionResult> DeleteItem(Guid id, Guid itemId)
         => await SendAndHandleAsync(new DeleteChecklistItemCommand(id, itemId));
+
+    /// <summary>El tiempo reservado para la tarea en los calendarios activos del usuario.</summary>
+    [HttpGet("{id:guid}/blocks")]
+    public async Task<IActionResult> Blocks(Guid id)
+        => await SendAndHandleAsync(new ListTimeBlocksQuery(id));
+
+    /// <summary>
+    /// Reserva tiempo creando un evento en el calendario indicado. <c>id</c> lo elige quien llama:
+    /// repetir la petición con el mismo devuelve el bloque ya creado (bloques-de-tiempo design.md D2).
+    /// </summary>
+    [HttpPost("{id:guid}/blocks")]
+    public async Task<IActionResult> ReserveBlock(Guid id, [FromBody] ReserveBlockRequest request)
+        => await SendAndHandleAsync(new ReserveTimeBlockCommand(
+            id, request.Id, request.CalendarId, request.StartUtc.UtcDateTime, request.EndUtc.UtcDateTime));
+
+    public sealed record ReserveBlockRequest(Guid Id, Guid CalendarId, DateTimeOffset StartUtc, DateTimeOffset EndUtc);
 
     public sealed record CreateTaskRequest(
         Guid AreaId,

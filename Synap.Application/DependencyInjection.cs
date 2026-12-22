@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddKernelDependencyOrchestration();
 
         services.AddScoped<AssistantAgent>();
+        services.AddScoped<AiUsageRecorder>();
         services.AddScoped<Features.Briefing.BriefingContentService>();
         services.AddScoped<Features.Briefing.IDormantNotePicker, Features.Briefing.DormantNotePicker>();
 

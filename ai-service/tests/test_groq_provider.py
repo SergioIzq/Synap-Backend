@@ -10,10 +10,14 @@ import pytest
 from app.llm.groq_provider import ACTIONS_UNAVAILABLE_INSTRUCTIONS, SYSTEM_PROMPT, GroqProvider
 from app.llm.provider import (
     AnswerScope,
+    CallInfo,
+    DailyLimits,
     HistoryTurn,
     LlmInvalidCredentialsError,
     LlmProviderUnavailableError,
     LlmRateLimitedError,
+    LlmToolCallFailedError,
+    TokenUsage,
 )
 
 SECRET_KEY = "gsk_test_super_secret_value_1234"
@@ -38,7 +42,7 @@ async def test_generate_answer_uses_per_request_key_and_model():
 
     answer = await _provider(handler).generate_answer("q", "ctx", SECRET_KEY, "some/model")
 
-    assert answer == "respuesta"
+    assert answer.text == "respuesta"
     assert seen == {"auth": f"Bearer {SECRET_KEY}", "model": "some/model"}
 
 
@@ -338,3 +342,87 @@ def test_reading_the_diary_is_named_too(reason):
     assert "or their diary" in text
     assert "or in the diary" in text
     assert "Diario page" in text
+
+
+# --- optimizar-asistente 1.4: consumo, límites y espera que comunica Groq ---
+
+LIMIT_HEADERS = {
+    "x-ratelimit-limit-requests": "1000",
+    "x-ratelimit-remaining-requests": "987",
+    "x-ratelimit-reset-requests": "2m59.56s",
+}
+USAGE = {"prompt_tokens": 100, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 20}}
+CHAT = {"choices": [{"message": {"content": "respuesta"}}]}
+
+
+async def _step(provider: GroqProvider):
+    return await provider.chat_step([{"role": "user", "content": "hola"}], None, SECRET_KEY, "m")
+
+
+@pytest.mark.asyncio
+async def test_usage_and_daily_limits_are_returned_by_both_calls():
+    provider = _provider(lambda request: httpx.Response(200, headers=LIMIT_HEADERS, json={**CHAT, "usage": USAGE}))
+    expected = CallInfo(TokenUsage(100, 20, 5), DailyLimits(1000, 987, pytest.approx(179.56)))
+
+    assert (await _step(provider)).call == expected
+    assert (await provider.generate_answer("q", "ctx", SECRET_KEY, "m")).call == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usage", [None, "nada", {}, {"prompt_tokens": None, "completion_tokens": 1}])
+async def test_missing_headers_or_usage_are_unknown_and_not_an_error(usage):
+    result = await _step(_provider(lambda request: httpx.Response(200, json={**CHAT, "usage": usage})))
+
+    assert result.text == "respuesta"
+    assert result.call == CallInfo()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reset", "seconds"),
+    [
+        ("2m59.56s", 179.56),
+        ("7.66s", 7.66),
+        ("120ms", 0.12),
+        ("1h2m3s", 3723),
+        ("1h", 3600),
+        ("5m", 300),
+        ("1d2h", 93600),
+        ("", None),
+        ("pronto", None),
+        ("12", None),
+        ("99999999999d", None),
+    ],
+)
+async def test_reset_durations(reset, seconds):
+    headers = {**LIMIT_HEADERS, "x-ratelimit-reset-requests": reset}
+
+    limits = (await _step(_provider(lambda request: httpx.Response(200, headers=headers, json=CHAT)))).call.limits
+
+    assert limits == (None if seconds is None else DailyLimits(1000, 987, pytest.approx(seconds)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("header", "seconds"), [("4", 4), ("2.5", 2.5), (None, None), ("nan", None), ("-1", None), ("Wed, 21 Oct 2026", None)]
+)
+async def test_a_rate_limit_says_when_to_retry(header, seconds):
+    headers = {**LIMIT_HEADERS, **({"retry-after": header} if header else {})}
+    provider = _provider(lambda request: httpx.Response(429, headers=headers, json={"error": {}}))
+
+    for call in (_step(provider), provider.generate_answer("q", "ctx", SECRET_KEY, "m")):
+        with pytest.raises(LlmRateLimitedError) as raised:
+            await call
+        assert raised.value.call.retry_after == seconds
+        assert raised.value.call.limits.requests_remaining == 987
+
+
+@pytest.mark.asyncio
+async def test_a_broken_tool_call_keeps_its_limits():
+    error = {"error": {"code": "tool_use_failed", "message": "x"}}
+    provider = _provider(lambda request: httpx.Response(400, headers=LIMIT_HEADERS, json=error))
+
+    with pytest.raises(LlmToolCallFailedError) as raised:
+        await provider.chat_step([{"role": "user", "content": "hola"}], [{"name": "t"}], SECRET_KEY, "m")
+
+    assert raised.value.call.limits.requests_remaining == 987

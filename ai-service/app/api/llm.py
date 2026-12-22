@@ -3,6 +3,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.api.call_info import CallFields, call_fields
 from app.core.config import settings
 from app.core.security import verify_internal_api_key
 from app.llm.factory import get_llm_provider
@@ -89,7 +90,7 @@ class StepRequest(BaseModel):
 StepStatus = Literal["ok", "invalid_key", "rate_limited", "unavailable", "tools_unsupported", "tool_call_failed"]
 
 
-class StepResponse(BaseModel):
+class StepResponse(CallFields):
     status: StepStatus
     text: str | None = None
     tool_calls: list[StepToolCall] = []
@@ -111,12 +112,12 @@ async def step(request: StepRequest, provider: LlmProvider = Depends(get_llm_pro
         result = await provider.chat_step(messages, tools, request.groq_api_key, model)
     except LlmInvalidCredentialsError:
         return StepResponse(status="invalid_key")
-    except LlmRateLimitedError:
-        return StepResponse(status="rate_limited")
+    except LlmRateLimitedError as error:
+        return StepResponse(status="rate_limited", **call_fields(error.call))
     except LlmToolsUnsupportedError:
         return StepResponse(status="tools_unsupported")
-    except LlmToolCallFailedError:
-        return StepResponse(status="tool_call_failed")
+    except LlmToolCallFailedError as error:
+        return StepResponse(status="tool_call_failed", **call_fields(error.call))
     except LlmProviderUnavailableError:
         return StepResponse(status="unavailable")
 
@@ -127,4 +128,5 @@ async def step(request: StepRequest, provider: LlmProvider = Depends(get_llm_pro
             StepToolCall(id=c.id, name=c.name, arguments=c.arguments, arguments_error=c.arguments_error)
             for c in result.tool_calls
         ],
+        **call_fields(result.call),
     )

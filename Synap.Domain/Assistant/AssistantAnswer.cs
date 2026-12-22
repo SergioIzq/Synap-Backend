@@ -36,6 +36,10 @@ public sealed record AssistantAnswer(string Answer, IReadOnlyList<Guid> SourceNo
     /// </summary>
     public IReadOnlyList<AssistantAction> Actions { get; init; } = [];
 
+    /// <summary>Consumo y límites de la petición, para registrarlos: nunca sale en la respuesta de la API.</summary>
+    [JsonIgnore]
+    public LlmCallInfo? Call { get; init; }
+
     public static AssistantAnswer Failed(string message, AssistantAnswerStatus status) => new(message, [], false, status);
 }
 

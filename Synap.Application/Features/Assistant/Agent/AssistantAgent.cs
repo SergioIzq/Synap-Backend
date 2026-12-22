@@ -70,9 +70,12 @@ public sealed class AssistantAgent
         string groqApiKey,
         string? groqModel,
         CancellationToken cancellationToken,
-        string? timezone = null)
+        string? timezone = null,
+        QuestionLlm? llm = null)
     {
         var run = new Run(userId, timezone);
+        // Compartido con la respuesta sin acciones de la misma pregunta: una sola espera entre las dos.
+        llm ??= new QuestionLlm(_aiServiceClient, groqApiKey, groqModel);
         // The model needs the current moment and the user's timezone to turn "el viernes" into the
         // UTC instant set_reminder takes (assistant-reminders design.md Decision 6).
         var messages = AgentPrompt.Messages(question, history, memory, DateTime.UtcNow, timezone);
@@ -82,7 +85,7 @@ public sealed class AssistantAgent
         {
             // The last allowed step offers no tools, so the model has to answer with text.
             var tools = step < MaxSteps ? AgentTools.All : null;
-            var result = await _aiServiceClient.StepAsync(messages, tools, groqApiKey, groqModel, cancellationToken);
+            var result = await llm.StepAsync(messages, tools, cancellationToken);
 
             switch (result.Status)
             {
@@ -97,7 +100,7 @@ public sealed class AssistantAgent
                 case AgentStepStatus.InvalidKey:
                     return run.Failed(AssistantAnswer.InvalidKeyMessage, AssistantAnswerStatus.InvalidKey, step);
                 case AgentStepStatus.RateLimited:
-                    return run.Failed(AssistantAnswer.RateLimitedMessage, AssistantAnswerStatus.RateLimited, step);
+                    return run.Failed(QuestionLlm.RateLimitedMessage(result.Call), AssistantAnswerStatus.RateLimited, step);
                 case AgentStepStatus.Unavailable:
                     return run.Failed(AssistantAnswer.UnavailableMessage, AssistantAnswerStatus.Unavailable, step);
             }
@@ -111,11 +114,12 @@ public sealed class AssistantAgent
                     return run.Answer(OutOfStepsText(run), step);
                 }
 
-                // Prose with nothing performed is the shape of the false claim: check it before
-                // it reaches the user (design.md Decision 4).
-                return run.Actions.Count == 0 && step < MaxSteps
-                    ? await GuardClaimAsync(run, messages, text, step, groqApiKey, groqModel, cancellationToken)
-                    : run.Answer(text, step);
+                // Se comprueba solo si algo hace sospechar que anuncia una acción que no se ha
+                // hecho (optimizar-asistente design.md D1): un saludo no gasta otra petición.
+                var signals = AgentClaimSignals.Unbacked(question, text, run.Actions);
+                return !signals.Any ? run.Answer(text, step)
+                    : step < MaxSteps ? await GuardClaimAsync(run, llm, messages, question, text, step, cancellationToken)
+                    : AnswerUnchecked(run, signals, text, step);
             }
 
             messages.Add(AgentMessage.Assistant(result.Text, result.ToolCalls));
@@ -137,30 +141,33 @@ public sealed class AssistantAgent
     /// </summary>
     private async Task<AgentOutcome> GuardClaimAsync(
         Run run,
+        QuestionLlm llm,
         List<AgentMessage> messages,
+        string question,
         string text,
         int step,
-        string groqApiKey,
-        string? groqModel,
         CancellationToken cancellationToken)
     {
-        var classification = await _aiServiceClient.StepAsync(
-            [AgentMessage.System(AgentClaimGuard.ClassifierInstructions), AgentMessage.User(AgentClaimGuard.ClassifierQuestion(text))],
-            tools: null, groqApiKey, groqModel, cancellationToken);
+        var written = AgentClaimSignals.Written(run.Actions);
+        var classification = await llm.StepAsync(
+            [AgentMessage.System(AgentClaimGuard.ClassifierInstructions), AgentMessage.User(AgentClaimGuard.ClassifierQuestion(text, written))],
+            tools: null, cancellationToken);
         var steps = step + 1;
 
-        // A classification that did not happen decides nothing: the answer goes out as it is.
-        if (classification.Status != AgentStepStatus.Ok || !AgentClaimGuard.ClaimsAnAction(classification.Text))
+        var claims = classification.Status == AgentStepStatus.Ok ? AgentClaimGuard.ClaimsAnAction(classification.Text) : null;
+        if (claims is not true)
         {
-            return run.Answer(text, steps);
+            return claims is false
+                ? run.Answer(text, steps)
+                : AnswerUnchecked(run, AgentClaimSignals.Unbacked(question, text, run.Actions), text, steps);
         }
 
         if (steps < MaxSteps)
         {
             messages.Add(AgentMessage.Assistant(text));
-            messages.Add(AgentMessage.User(AgentClaimGuard.RetryInstruction));
+            messages.Add(AgentMessage.User(AgentClaimGuard.RetryInstruction(written)));
 
-            var retry = await _aiServiceClient.StepAsync(messages, AgentTools.All, groqApiKey, groqModel, cancellationToken);
+            var retry = await llm.StepAsync(messages, AgentTools.All, cancellationToken);
             steps++;
             if (retry.Status == AgentStepStatus.Ok && retry.ToolCalls.Count > 0)
             {
@@ -172,7 +179,8 @@ public sealed class AssistantAgent
                 }
 
                 // The claim is now true: it is the user's answer, and the action is reported with it.
-                if (run.Actions.Count > 0)
+                // Leer algo no la hace cierta, ni hacer una acción de otro tipo que la anunciada.
+                if (AgentClaimSignals.Written(run.Actions).Count > written.Count && ClaimIsBacked(run, question, text, written))
                 {
                     return run.Answer(text, steps);
                 }
@@ -185,8 +193,27 @@ public sealed class AssistantAgent
             "Assistant answer claimed an action that was not performed; the claim was replaced. User {UserId}, {Steps} generation requests.",
             run.UserId, steps);
 
-        return run.Answer(AgentClaimGuard.CouldNotDoItMessage, steps);
+        return run.Answer(AgentClaimGuard.NotDoneMessage(AgentClaimSignals.Written(run.Actions)), steps);
     }
+
+    /// <summary>
+    /// Lo que hacía sospechar de la respuesta ya está hecho. Si en ella no había ninguna palabra
+    /// conocida, manda lo que pidió el usuario.
+    /// </summary>
+    private static bool ClaimIsBacked(Run run, string question, string text, IReadOnlyList<AssistantAction> writtenBefore)
+    {
+        var after = AgentClaimSignals.Unbacked(question, text, run.Actions);
+        return AgentClaimSignals.Unbacked(question, text, writtenBefore).InAnswer ? !after.InAnswer : !after.InQuestion;
+    }
+
+    /// <summary>
+    /// La respuesta que no se ha podido comprobar: si parece anunciar algo, se le añade lo que se ha
+    /// hecho de verdad, sin gastar otra petición (optimizar-asistente design.md D3).
+    /// </summary>
+    private static AgentOutcome AnswerUnchecked(Run run, UnbackedSignals signals, string text, int steps)
+        => run.Answer(
+            signals.InAnswer ? $"{text}\n\n{AgentClaimGuard.Clarification(AgentClaimSignals.Written(run.Actions))}" : text,
+            steps);
 
     private static string OutOfStepsText(Run run)
         => run.Actions.Count == 0

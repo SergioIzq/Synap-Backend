@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Synap.Infrastructure.Persistence.Command;
+using System.Runtime.CompilerServices;
 
 namespace Synap.UnitTests.Infrastructure;
 
@@ -10,7 +11,9 @@ namespace Synap.UnitTests.Infrastructure;
 public class MigrationSnapshotTests
 {
     // Como en Program.cs: sin él, todas las fechas saldrían como «timestamp with time zone».
-    static MigrationSnapshotTests() => AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+    // Antes que ningún test: EF guarda el modelo la primera vez que otro test crea un contexto.
+    [ModuleInitializer]
+    internal static void UseLegacyTimestamps() => AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
     [Fact]
     public void The_model_has_no_changes_missing_from_the_migrations()

@@ -42,7 +42,17 @@ public interface IWorkTaskReadRepository
     /// </summary>
     Task<IReadOnlyList<PlanCandidate>> ListForPlanAsync(Guid userId, DateOnly day, Guid? rootAreaId, CancellationToken cancellationToken = default);
 
-    /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
+    /// <summary>
+    /// Las tareas sin hacer para el asistente (asistente-tareas-y-plan design.md D1), por fecha
+    /// límite, con las que no tienen al final, y después por prioridad: como mucho
+    /// <paramref name="limit"/>, y cuántas hay en total. Con algún límite de fecha no entran las que no
+    /// tienen; con <paramref name="areaId"/>, solo las de ese elemento y todo lo que contiene; y todas
+    /// las <paramref name="words"/> tienen que estar en el título, sin distinguir mayúsculas ni
+    /// acentos. Sin las de elementos archivados o con un ancestro archivado.
+    /// </summary>
+    Task<PendingTasks> ListPendingAsync(
+        Guid userId, DateOnly? from, DateOnly? to, Guid? areaId, IReadOnlyList<string> words, int limit, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Las tareas del usuario cuyo título o descripción contienen <paramref name="text"/>, sin
     /// distinguir mayúsculas ni acentos (busqueda-global D2). Primero las no hechas y, dentro, las
@@ -50,6 +60,7 @@ public interface IWorkTaskReadRepository
     /// </summary>
     Task<IReadOnlyList<TaskSearchHit>> SearchAsync(Guid userId, string text, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>Títulos y elemento de las tareas indicadas, para el listado de recordatorios.</summary>
     Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken = default);
 }
 
@@ -71,6 +82,9 @@ public sealed record TaskSummary(
     DateTime CreatedAt,
     string? Recurrence = null,
     int? EstimatedMinutes = null);
+
+/// <summary>Las primeras tareas sin hacer y cuántas hay en total.</summary>
+public sealed record PendingTasks(IReadOnlyList<TaskSummary> Items, int Total);
 
 /// <summary>En qué sección de «Hoy» cae una tarea.</summary>
 public enum TodayTaskBucket

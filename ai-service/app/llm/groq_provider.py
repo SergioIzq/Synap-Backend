@@ -58,14 +58,16 @@ ACTIONS_UNAVAILABLE_INSTRUCTIONS: dict[str, str] = {
     "scope": (
         "In this conversation you can't create notes, add tags, remember facts, set reminders or read the user's "
         "calendar or their diary, so never say what is or is not on it or in the diary. "
+        "You can't read or create their tasks or plan their day either: never say which tasks they have or that you created one. "
         "If the user asks for any of that, tell them to ask from the assistant's general conversation "
-        "(without a note or tag selected); memories can also be added in Settings > Memoria, reminders in Recordatorios, and the diary is read and written on the Diario page."
+        "(without a note or tag selected); memories can also be added in Settings > Memoria, reminders in Recordatorios, tasks in their ámbito, the day is planned on the Planificar page, and the diary is read and written on the Diario page."
     ),
     "model": (
         "With the model the user chose you can't create notes, add tags, remember facts, set reminders or read the "
         "user's calendar or their diary, so never say what is or is not on it or in the diary. "
+        "You can't read or create their tasks or plan their day either: never say which tasks they have or that you created one. "
         "If the user asks for any of that, tell them that the current model can't perform actions and that they "
-        "can choose one that can in Settings; memories can also be added in Settings > Memoria, reminders in Recordatorios, and the diary is read and written on the Diario page."
+        "can choose one that can in Settings; memories can also be added in Settings > Memoria, reminders in Recordatorios, tasks in their ámbito, the day is planned on the Planificar page, and the diary is read and written on the Diario page."
     ),
 }
 

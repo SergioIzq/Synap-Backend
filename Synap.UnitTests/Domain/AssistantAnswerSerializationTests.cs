@@ -30,6 +30,9 @@ public class AssistantAnswerSerializationTests
     [InlineData(AssistantActionType.TagsAdded, "tagsAdded")]
     [InlineData(AssistantActionType.MemorySaved, "memorySaved")]
     [InlineData(AssistantActionType.ReminderCreated, "reminderCreated")]
+    [InlineData(AssistantActionType.TaskCreated, "taskCreated")]
+    [InlineData(AssistantActionType.TasksRead, "tasksRead")]
+    [InlineData(AssistantActionType.DayPlanned, "dayPlanned")]
     public void Action_type_is_serialized_with_its_camelCase_wire_name(AssistantActionType type, string expected)
     {
         var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };

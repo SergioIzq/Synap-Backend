@@ -117,6 +117,21 @@ public class AgentCalendarToolTests
         Assert.Null(action.NoteId);
     }
 
+    /// <summary>bloques-de-tiempo 1.6: para el asistente, un bloque es un evento más.</summary>
+    [Fact]
+    public async Task A_time_block_reads_like_any_other_event()
+    {
+        var plain = LocalEvent("Preparar la demo", 1, 9);
+        _calendar.Returns(plain, plain with { Block = new CalendarEventBlock(Guid.NewGuid(), Guid.NewGuid()) });
+        Script(Calls(Read(new { range = "mañana" })), Text("Preparar la demo."));
+
+        await AskAsync();
+
+        var fields = ToolResult(1)["events"]!.AsArray().Select(e => e!.AsObject().Select(p => p.Key).ToList()).ToList();
+        Assert.Equal(2, fields.Count);
+        Assert.Equal(fields[0], fields[1]);
+    }
+
     /// <summary>specs/ai-assistant "Próxima ocurrencia": 30 días y filtro por título sin mayúsculas ni acentos.</summary>
     [Fact]
     public async Task The_next_sprint_meeting_is_found_by_its_title()

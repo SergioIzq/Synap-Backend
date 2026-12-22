@@ -20,7 +20,8 @@ public sealed record CalendarEvent(
     string? Location = null,
     string? Description = null,
     CalendarEventSource? Calendar = null,
-    bool IsRecurring = false)
+    bool IsRecurring = false,
+    CalendarEventBlock? Block = null)
 {
     public bool IsAllDay => AllDayDate is not null;
 
@@ -35,6 +36,12 @@ public sealed record CalendarEvent(
         return new CalendarEvent(title, start, start.AddDays(Math.Max(1, days)), date, location, description);
     }
 }
+
+/// <summary>
+/// El evento dice ser un bloque de tiempo de <paramref name="TaskId"/>; quien lo muestra comprueba
+/// que esa tarea sea del usuario (bloques-de-tiempo design.md D1).
+/// </summary>
+public sealed record CalendarEventBlock(Guid EventId, Guid TaskId);
 
 /// <summary>El calendario de un evento: lo que la vista y el briefing necesitan para pintarlo y agruparlo.</summary>
 public sealed record CalendarEventSource(Guid CalendarId, string Name, string Color, CalendarArea? Area = null);

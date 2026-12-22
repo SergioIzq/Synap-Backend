@@ -135,6 +135,7 @@ public static class DependencyInjection
         services.AddHttpClient<CalDavCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<CalDavNetworkGuard>().CreateHandler());
         services.AddTransient<ICalDavSyncClient>(sp => sp.GetRequiredService<CalDavCalendarClient>());
+        services.AddTransient<ICalDavWriteClient>(sp => sp.GetRequiredService<CalDavCalendarClient>());
         services.AddTransient<ICalDavDiscovery>(sp => sp.GetRequiredService<CalDavCalendarClient>());
         services.AddScoped<ICalendarReader, CalendarReader>();
 
@@ -142,6 +143,8 @@ public static class DependencyInjection
         services.AddScoped<ICalendarStore, Persistence.Data.Calendar.CalendarStore>();
         services.AddSingleton<ICalendarSyncLock, PostgresCalendarSyncLock>();
         services.AddScoped<ICalendarSynchronizer, CalendarSynchronizer>();
+        services.AddScoped<ITimeBlockRepository, Persistence.Data.Calendar.TimeBlockRepository>();
+        services.AddScoped<ITimeBlockCalendar, TimeBlockCalendar>();
         services.Configure<CalendarSyncSettings>(configuration.GetSection(CalendarSyncSettings.SectionName));
         services.AddSingleton<CalendarSyncSweep>();
         services.AddHostedService<CalendarSyncHostedService>();

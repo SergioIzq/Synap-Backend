@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Synap.Api.Telegram;
 using Synap.Application.Features.Calendar;
+using Synap.Infrastructure.Services.Calendar;
 using Synap.Shared.Application.Interfaces;
 using Npgsql;
 using System.Net;
@@ -68,6 +69,9 @@ public sealed class ApiFixture : IAsyncLifetime
     /// <summary>Hace de sincronización: conectar, "Sincronizar ahora" y el briefing no salen a la red.</summary>
     public CalendarSynchronizerFake CalendarSync { get; } = new();
 
+    /// <summary>Hace de servidor CalDAV al escribir bloques de tiempo.</summary>
+    public CalDavServerFake CalDavServer { get; } = new();
+
     public const string PublicBaseUrl = "http://localhost:4200";
 
     /// <summary>Everything the API logged, so tests can assert on records the response hides.</summary>
@@ -106,6 +110,10 @@ public sealed class ApiFixture : IAsyncLifetime
                 services.AddSingleton<ICalDavDiscovery>(CalDav);
                 services.RemoveAll<ICalendarSynchronizer>();
                 services.AddSingleton<ICalendarSynchronizer>(CalendarSync);
+                services.RemoveAll<ICalDavWriteClient>();
+                services.AddSingleton<ICalDavWriteClient>(CalDavServer);
+                services.RemoveAll<ICalDavSyncClient>();
+                services.AddSingleton<ICalDavSyncClient>(CalDavServer);
                 // No suppression window: the host is shared by the whole run, so a rejection
                 // recorded by one test would hide the next one's.
                 services.RemoveAll<WebhookRejectionRecorder>();

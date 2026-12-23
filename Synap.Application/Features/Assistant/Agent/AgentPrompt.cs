@@ -1,3 +1,4 @@
+using Synap.Application.Features.Kash;
 using Synap.Domain;
 
 namespace Synap.Application.Features.Assistant.Agent;
@@ -35,6 +36,22 @@ internal static class AgentPrompt
         + "Earlier messages of this conversation are included for follow-up questions.";
 
     /// <summary>
+    /// Lo que puede decir del dinero del usuario según lo que ha permitido (finanzas-en-asistente
+    /// design.md D4). Se paga en cada petición: textos cortos.
+    /// </summary>
+    internal static string Finances(KashAssistantAccess access) => access switch
+    {
+        KashAssistantAccess.Allowed =>
+            " The user's money you can only read, with get_finances. Never state a figure it has not given you, copy its amounts as they are "
+            + "and do no sums. Changes are made in Kash itself. Never give investment advice.",
+        KashAssistantAccess.NotAllowed => NoFinances + ", and that they can allow it in Settings > Kash.",
+        KashAssistantAccess.NotConnected => NoFinances + ", and that they can connect Kash and allow it in Settings > Kash.",
+        _ => NoFinances + ".",
+    };
+
+    private const string NoFinances = " You cannot see the user's spending, balances or budgets: if asked, say so instead of guessing";
+
+    /// <summary>
     /// The current moment, which the model has no way of knowing, and the instruction to hand
     /// set_reminder the user's own wording rather than an instant it worked out itself
     /// (observable-failures design.md Decision 5). The clock is still stated because the model
@@ -56,9 +73,10 @@ internal static class AgentPrompt
     }
 
     /// <summary>Same wording and position as the AI service's memory block (after the instructions, before the history).</summary>
-    public static string System(IReadOnlyList<string> memory, DateTime nowUtc, string? timezone)
+    public static string System(
+        IReadOnlyList<string> memory, DateTime nowUtc, string? timezone, KashAssistantAccess finances = KashAssistantAccess.NotOffered)
     {
-        var system = Instructions + Clock(nowUtc, timezone);
+        var system = Instructions + Finances(finances) + Clock(nowUtc, timezone);
 
         return memory.Count == 0
             ? system
@@ -69,9 +87,10 @@ internal static class AgentPrompt
 
     /// <summary>System prompt, the conversation's earlier turns, then the new question.</summary>
     public static List<AgentMessage> Messages(
-        string question, IReadOnlyList<AssistantTurn> history, IReadOnlyList<string> memory, DateTime nowUtc, string? timezone)
+        string question, IReadOnlyList<AssistantTurn> history, IReadOnlyList<string> memory, DateTime nowUtc, string? timezone,
+        KashAssistantAccess finances = KashAssistantAccess.NotOffered)
     {
-        var messages = new List<AgentMessage> { AgentMessage.System(System(memory, nowUtc, timezone)) };
+        var messages = new List<AgentMessage> { AgentMessage.System(System(memory, nowUtc, timezone, finances)) };
         foreach (var turn in history)
         {
             messages.Add(AgentMessage.User(turn.Question));

@@ -5,6 +5,12 @@ public interface IKashClient
 {
     /// <param name="today">La fecha local del usuario.</param>
     Task<KashReadResult> ReadNoticesAsync(string token, DateOnly today, CancellationToken cancellationToken = default);
+
+    /// <summary>La situación general: responde con <see cref="KashPanorama"/>.</summary>
+    Task<KashReadResult> ReadOverviewAsync(string token, DateOnly today, CancellationToken cancellationToken = default);
+
+    /// <summary>Lo gastado entre dos días, por categoría y etiquetas: una lista de <see cref="KashGastoCategoria"/>.</summary>
+    Task<KashReadResult> ReadSpendingAsync(string token, DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
 }
 
 public abstract record KashReadResult
@@ -13,7 +19,7 @@ public abstract record KashReadResult
     {
     }
 
-    public sealed record Ok(KashNotificaciones Data) : KashReadResult;
+    public sealed record Ok<T>(T Data) : KashReadResult;
 
     /// <summary>Kash ha respondido 401.</summary>
     public sealed record TokenRejected : KashReadResult;
@@ -41,3 +47,31 @@ public sealed record KashCargo(DateTime Fecha, decimal Importe, string? Concepto
 public sealed record KashSaldo(decimal Minimo, DateTime PrimerNegativo, string? Nombre = null);
 
 public sealed record KashSubida(decimal ImporteAnterior, decimal ImporteNuevo, string? ConceptoNombre = null);
+
+// La respuesta de GET /api/dashboard/completo, con el mismo criterio.
+
+public sealed record KashPanorama(
+    KashResumen Resumen,
+    IReadOnlyList<KashProgramado> Programados,
+    KashRitmo Ritmo,
+    IReadOnlyList<KashPresupuesto> Presupuestos,
+    IReadOnlyList<KashGastado> GastadoMes,
+    IReadOnlyList<KashObjetivo> Objetivos,
+    IReadOnlyList<KashPrevision> Prevision);
+
+public sealed record KashResumen(decimal BalanceTotal, decimal IngresosMesActual, decimal GastosMesActual);
+
+/// <summary><paramref name="Tipo"/> es «gasto» o «ingreso».</summary>
+public sealed record KashProgramado(DateTime Fecha, string Tipo, decimal Importe, string? Concepto = null);
+
+/// <summary>Lo gastado hasta hoy y la media de los mismos días de los tres meses anteriores.</summary>
+public sealed record KashRitmo(decimal TotalMes, decimal MediaMismoPeriodo);
+
+public sealed record KashObjetivo(decimal ImporteObjetivo, decimal ImporteAhorrado, string? Nombre = null, DateTime? FechaLimite = null);
+
+/// <summary>El saldo previsto de una cuenta a 30 días, con su punto más bajo.</summary>
+public sealed record KashPrevision(
+    decimal SaldoActual, decimal SaldoMinimo, DateTime FechaMinimo, string? Nombre = null, DateTime? FechaNegativo = null);
+
+/// <summary>Una fila de GET /api/dashboard/gastos-categoria; las etiquetas van separadas por comas.</summary>
+public sealed record KashGastoCategoria(decimal Total, string? CategoriaNombre = null, string? Etiquetas = null);

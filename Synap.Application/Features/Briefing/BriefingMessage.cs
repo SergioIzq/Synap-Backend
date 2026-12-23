@@ -115,7 +115,7 @@ public static class BriefingMessage
         }
     }
 
-    private static string Euros(decimal amount) => $"{amount.ToString("N2", Spanish)} €";
+    internal static string Euros(decimal amount) => $"{amount.ToString("N2", Spanish)} €";
 
     private static void ResurfacedSection(StringBuilder text, IReadOnlyList<BriefingResurfacedNote> notes)
     {

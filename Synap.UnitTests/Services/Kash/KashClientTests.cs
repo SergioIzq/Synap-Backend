@@ -44,7 +44,7 @@ public class KashClientTests
     {
         var handler = FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, Example);
 
-        var data = Assert.IsType<KashReadResult.Ok>(await Client(handler).ReadNoticesAsync(Token, Today)).Data;
+        var data = Assert.IsType<KashReadResult.Ok<KashNotificaciones>>(await Client(handler).ReadNoticesAsync(Token, Today)).Data;
 
         Assert.Equal(HttpMethod.Get, handler.LastRequest!.Method);
         Assert.Equal("https://kash.test/api/notificaciones?hoy=2026-12-23", handler.LastRequest.RequestUri!.ToString());
@@ -54,6 +54,57 @@ public class KashClientTests
         Assert.Equal((100m, 120.5m), (data.Presupuestos[0].ImporteMensual, data.GastadoMes[0].Gastado));
         Assert.Equal(-40m, data.Saldos[0].Minimo);
         Assert.Equal(14.99m, data.Subidas[0].ImporteNuevo);
+    }
+
+    /// <summary>
+    /// finanzas-en-asistente 2.2: ejemplo anonimizado con la forma de GET /api/dashboard/completo
+    /// (DashboardCompletoDto), con campos que Synap no usa y sin los nulos, que Kash omite.
+    /// </summary>
+    private const string OverviewExample = """
+        {"value":{
+          "resumen":{"balanceTotal":3000.00,"ingresosMesActual":1800.00,"gastosMesActual":600.00,"balanceMesActual":1200.00,"totalCuentas":1,"ultimosMovimientos":[{"concepto":"No se usa","importe":1.00}],"alertas":[]},
+          "programados":[{"fecha":"2026-12-24T09:30:00","tipo":"gasto","concepto":"Seguro","importe":340.00,"inversion":false}],
+          "ritmo":{"totalMes":560.00,"mediaMismoPeriodo":500.00,"variacion":0.12,"subidas":[]},
+          "presupuestos":[{"id":"5d1c0f0e-0000-0000-0000-000000000001","categoriaId":"5d1c0f0e-0000-0000-0000-0000000000c1","categoriaNombre":"Ocio","importeMensual":100.00}],
+          "gastadoMes":[{"categoriaId":"5d1c0f0e-0000-0000-0000-0000000000c1","categoriaNombre":"Ocio","gastado":120.50}],
+          "objetivos":[{"id":"5d1c0f0e-0000-0000-0000-0000000000b1","nombre":"Viaje","importeObjetivo":2000.00,"importeAhorrado":750.00,"fechaCreacion":"2026-01-01T00:00:00"}],
+          "gastosCategoria":[],
+          "prevision":[{"cuentaId":"5d1c0f0e-0000-0000-0000-0000000000a1","nombre":"Nómina","saldoActual":3000.00,"saldoPrevisto":2500.00,"saldoMinimo":-40.00,"fechaMinimo":"2027-01-02T00:00:00","fechaNegativo":"2027-01-02T00:00:00","entradas":0,"salidas":340.00,"gastoVariable":160.00}]
+        },"isSuccess":true,"isFailure":false}
+        """;
+
+    [Fact]
+    public async Task It_reads_the_overview_and_the_spending_of_a_period()
+    {
+        var handler = FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, OverviewExample);
+        var overview = Assert.IsType<KashReadResult.Ok<KashPanorama>>(await Client(handler).ReadOverviewAsync(Token, Today)).Data;
+
+        Assert.Equal("https://kash.test/api/dashboard/completo?hoy=2026-12-23", handler.LastRequest!.RequestUri!.ToString());
+        Assert.Equal(new KashResumen(3000m, 1800m, 600m), overview.Resumen);
+        Assert.Equal(new KashObjetivo(2000m, 750m, "Viaje"), Assert.Single(overview.Objetivos));
+        Assert.Equal(new DateTime(2027, 1, 2), Assert.Single(overview.Prevision).FechaNegativo);
+
+        handler = FakeHttpMessageHandler.ReturningJson(
+            HttpStatusCode.OK, """{"value":[{"categoriaNombre":"Ocio","etiquetas":"ana,viaje","total":12.5,"n":2}],"isSuccess":true}""");
+        var rows = Assert.IsType<KashReadResult.Ok<IReadOnlyList<KashGastoCategoria>>>(
+            await Client(handler).ReadSpendingAsync(Token, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30))).Data;
+
+        Assert.Equal(
+            "https://kash.test/api/dashboard/gastos-categoria?desde=2026-11-01&hasta=2026-11-30", handler.LastRequest!.RequestUri!.ToString());
+        Assert.Equal(new KashGastoCategoria(12.5m, "Ocio", "ana,viaje"), Assert.Single(rows));
+    }
+
+    /// <summary>Un importe que falta no puede acabar siendo un cero en una respuesta.</summary>
+    [Fact]
+    public async Task Finances_with_a_missing_amount_or_a_failure_are_an_outage()
+    {
+        var broken = OverviewExample.Replace("\"saldoMinimo\":-40.00,", string.Empty);
+        Assert.IsType<KashReadResult.Unavailable>(
+            await Client(FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, broken)).ReadOverviewAsync(Token, Today));
+        Assert.IsType<KashReadResult.Unavailable>(await Client(
+            FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, """{"value":[{"categoriaNombre":"Ocio"}]}""")).ReadSpendingAsync(Token, Today, Today));
+        Assert.IsType<KashReadResult.Unavailable>(await Client(
+            FakeHttpMessageHandler.ReturningJson(HttpStatusCode.BadRequest, "{}")).ReadSpendingAsync(Token, Today, Today));
     }
 
     [Fact]

@@ -613,6 +613,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("InAssistant")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_assistant");
+
                     b.Property<bool>("InBriefing")
                         .HasColumnType("boolean")
                         .HasColumnName("in_briefing");

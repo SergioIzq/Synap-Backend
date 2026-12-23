@@ -36,7 +36,7 @@ public class AgentTaskToolTests
         _sender = new TaskSender(_areas);
         _agent = new AssistantAgent(
             _ai, _sender, new NotesView(new FakeNoteRepository()), new Briefing.FakeCalendarReader(), new Journal.FakeJournalRepository(),
-            _areas, _pending, new RecordingLogger<AssistantAgent>());
+            _areas, _pending, new Kash.KashWorld().Finances(), new RecordingLogger<AssistantAgent>());
     }
 
     private static AgentStepResult Calls(string tool, params object[] arguments)

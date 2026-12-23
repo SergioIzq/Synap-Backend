@@ -37,6 +37,8 @@ public sealed class GoalConfiguration : IEntityTypeConfiguration<Goal>
         builder.Property(g => g.TargetValue).HasColumnName("target_value").HasPrecision(11, 2);
         builder.Property(g => g.Unit).HasColumnName("unit").HasMaxLength(Goal.MaxUnitLength);
         builder.Property(g => g.AchievedAt).HasColumnName("achieved_at");
+        builder.Property(g => g.KashGoalId).HasColumnName("kash_goal_id");
+        builder.Property(g => g.KashSyncedAt).HasColumnName("kash_synced_at");
 
         builder.Property(g => g.FechaCreacion)
             .HasColumnName("created_at")

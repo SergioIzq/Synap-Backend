@@ -25,9 +25,9 @@ public class GoalsController : AbsController
     [HttpPost("areas/{areaId:guid}/goals")]
     public async Task<IActionResult> Create(Guid areaId, [FromBody] CreateGoalRequest request)
         => await SendAndHandleAsync(new CreateGoalCommand(areaId, request.Measure, new GoalInput(
-            request.Title, request.Description, request.TargetDate, request.StartValue, request.TargetValue, request.Unit, request.TaskIds)));
+            request.Title, request.Description, request.TargetDate, request.StartValue, request.TargetValue, request.Unit, request.TaskIds, request.KashGoalId)));
 
-    /// <summary><c>taskIds</c> sustituye las tareas vinculadas; ausente, no las cambia.</summary>
+    /// <summary><c>taskIds</c> sustituye las tareas vinculadas; ausente, no las cambia. <c>kashGoalId</c> lo vincula a ese ahorro.</summary>
     [HttpPut("goals/{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] GoalInput request)
         => await SendAndHandleAsync(new UpdateGoalCommand(id, request));
@@ -44,6 +44,20 @@ public class GoalsController : AbsController
     public async Task<IActionResult> Reopen(Guid id)
         => await SendAndHandleAsync(new SetGoalAchievedCommand(id, false));
 
+    /// <summary>Los ahorros de Kash que se pueden elegir (objetivos-con-ahorro-kash).</summary>
+    [HttpGet("goals/kash")]
+    public async Task<IActionResult> KashGoals()
+        => await SendAndHandleAsync(new ListKashGoalsQuery());
+
+    /// <summary>Trae de Kash los valores de los objetivos vinculados y sin conseguir del elemento.</summary>
+    [HttpPost("areas/{areaId:guid}/goals/kash-sync")]
+    public async Task<IActionResult> SyncKash(Guid areaId)
+        => await SendAndHandleAsync(new SyncAreaKashGoalsCommand(areaId));
+
+    [HttpDelete("goals/{id:guid}/kash")]
+    public async Task<IActionResult> UnlinkKash(Guid id)
+        => await SendAndHandleAsync(new UnlinkKashGoalCommand(id));
+
     [HttpDelete("goals/{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
         => await SendAndHandleAsync(new DeleteGoalCommand(id));
@@ -56,7 +70,8 @@ public class GoalsController : AbsController
         decimal? StartValue = null,
         decimal? TargetValue = null,
         string? Unit = null,
-        IReadOnlyList<Guid>? TaskIds = null);
+        IReadOnlyList<Guid>? TaskIds = null,
+        Guid? KashGoalId = null);
 
     public sealed record GoalValueRequest(decimal? Value);
 }

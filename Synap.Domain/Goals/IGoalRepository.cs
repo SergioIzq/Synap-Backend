@@ -11,6 +11,9 @@ public interface IGoalRepository : IWriteRepository<Goal, GoalId>
     /// <summary>Sin seguimiento, con sus tareas vinculadas y sin orden. Quien llama comprueba que el elemento es del usuario.</summary>
     Task<IReadOnlyList<Goal>> ListByAreaAsync(Guid areaId, CancellationToken cancellationToken = default);
 
+    /// <summary>Tracked: los vinculados a Kash y sin conseguir. Quien llama comprueba que el elemento es del usuario.</summary>
+    Task<IReadOnlyList<Goal>> ListKashLinkedAsync(Guid areaId, CancellationToken cancellationToken = default);
+
     Task<int> CountByAreaAsync(Guid areaId, CancellationToken cancellationToken = default);
 
     /// <summary>De las tareas indicadas, las que son del usuario; las ajenas o inexistentes no aparecen.</summary>

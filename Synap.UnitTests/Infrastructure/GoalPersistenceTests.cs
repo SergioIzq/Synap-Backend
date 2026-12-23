@@ -24,6 +24,17 @@ public class GoalPersistenceTests
     }
 
     [Fact]
+    public void The_kash_linked_query_leaves_out_achieved_and_unlinked_goals()
+    {
+        using var context = Context();
+
+        var sql = new GoalRepository(context).KashLinkedQuery(Guid.NewGuid()).ToQueryString();
+
+        Assert.Contains("kash_goal_id IS NOT NULL", sql);
+        Assert.Contains("achieved_at IS NULL", sql);
+    }
+
+    [Fact]
     public void Replacing_the_tasks_of_a_saved_goal_only_inserts_and_deletes_the_links_that_change()
     {
         using var context = Context();

@@ -36,6 +36,9 @@ public sealed class KashClient : IKashClient
         => GetAsync<IReadOnlyList<KashGastoCategoria>>(
             token, $"api/dashboard/gastos-categoria?desde={Day(from)}&hasta={Day(to)}", cancellationToken);
 
+    public Task<KashReadResult> ReadGoalsAsync(string token, CancellationToken cancellationToken = default)
+        => GetAsync<IReadOnlyList<KashAhorro>>(token, "api/objetivos", cancellationToken);
+
     private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private async Task<KashReadResult> GetAsync<T>(string token, string path, CancellationToken cancellationToken)

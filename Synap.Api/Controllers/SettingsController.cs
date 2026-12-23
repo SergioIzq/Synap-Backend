@@ -114,6 +114,11 @@ public class SettingsController : AbsController
     public async Task<IActionResult> SetKashBriefing([FromBody] SetKashBriefingRequest request)
         => await SendAndHandleAsync(new SetKashBriefingCommand(request.Include));
 
+    /// <summary>Si el asistente puede leer las finanzas; entonces lo que lea pasa por Groq.</summary>
+    [HttpPut("kash/assistant")]
+    public async Task<IActionResult> SetKashAssistant([FromBody] SetKashAssistantRequest request)
+        => await SendAndHandleAsync(new SetKashAssistantCommand(request.Allow));
+
     [HttpDelete("kash")]
     public async Task<IActionResult> DisconnectKash()
         => await SendAndHandleAsync(new DisconnectKashCommand());
@@ -121,6 +126,8 @@ public class SettingsController : AbsController
     public sealed record ConnectKashRequest(string? Token);
 
     public sealed record SetKashBriefingRequest(bool Include);
+
+    public sealed record SetKashAssistantRequest(bool Allow);
 
     public sealed record SaveGroqKeyRequest(string ApiKey);
 

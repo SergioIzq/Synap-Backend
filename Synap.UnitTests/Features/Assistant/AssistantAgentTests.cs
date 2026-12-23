@@ -42,7 +42,7 @@ public class AssistantAgentTests
             new AddTagCommandHandler(_notes, _tags, _unitOfWork, context),
             new AddMemoryEntryCommandHandler(_memory, _unitOfWork, context),
             new CreateReminderCommandHandler(_reminders, new NotesView(_notes), _unitOfWork, context));
-        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), _logger);
+        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), _logger);
     }
 
     private Note SeedNote(Guid owner, string title, string content)
@@ -279,7 +279,7 @@ public class AssistantAgentReminderTests
             new AddTagCommandHandler(_notes, _tags, _unitOfWork, context),
             new AddMemoryEntryCommandHandler(_memory, _unitOfWork, context),
             new CreateReminderCommandHandler(_reminders, new NotesView(_notes), _unitOfWork, context));
-        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), _logger);
+        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), _logger);
     }
 
     private Task<AgentOutcome> AskAsync(string question = "recuérdame algo", string? timezone = Madrid)
@@ -634,7 +634,7 @@ public class AssistantAgentClaimGuardTests
             new AddTagCommandHandler(_notes, _tags, _unitOfWork, context),
             new AddMemoryEntryCommandHandler(_memory, _unitOfWork, context),
             new CreateReminderCommandHandler(_reminders, new NotesView(_notes), _unitOfWork, context));
-        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), _logger);
+        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), _logger);
     }
 
     private Task<AgentOutcome> AskAsync(string question = "recuérdame hoy a las 20:20 sacar la basura")

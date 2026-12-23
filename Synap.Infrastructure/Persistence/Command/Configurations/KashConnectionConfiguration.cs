@@ -24,6 +24,7 @@ public sealed class KashConnectionConfiguration : IEntityTypeConfiguration<KashC
         builder.Property(c => c.ConnectedAt).HasColumnName("connected_at").IsRequired();
         builder.Property(c => c.NeedsReconnectSince).HasColumnName("needs_reconnect_since");
         builder.Property(c => c.InBriefing).HasColumnName("in_briefing").IsRequired();
+        builder.Property(c => c.InAssistant).HasColumnName("in_assistant").IsRequired();
 
         builder.Property(c => c.FechaCreacion).HasColumnName("created_at").IsRequired().ValueGeneratedOnAdd();
         builder.Property(c => c.FechaCreacion).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);

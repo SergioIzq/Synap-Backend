@@ -26,12 +26,23 @@ public sealed class KashClient : IKashClient
     /// <summary>Sin redirecciones: el token no puede acabar en otro sitio.</summary>
     public static HttpMessageHandler CreateHandler() => new SocketsHttpHandler { AllowAutoRedirect = false };
 
-    public async Task<KashReadResult> ReadNoticesAsync(string token, DateOnly today, CancellationToken cancellationToken = default)
+    public Task<KashReadResult> ReadNoticesAsync(string token, DateOnly today, CancellationToken cancellationToken = default)
+        => GetAsync<KashNotificaciones>(token, $"api/notificaciones?hoy={Day(today)}", cancellationToken);
+
+    public Task<KashReadResult> ReadOverviewAsync(string token, DateOnly today, CancellationToken cancellationToken = default)
+        => GetAsync<KashPanorama>(token, $"api/dashboard/completo?hoy={Day(today)}", cancellationToken);
+
+    public Task<KashReadResult> ReadSpendingAsync(string token, DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+        => GetAsync<IReadOnlyList<KashGastoCategoria>>(
+            token, $"api/dashboard/gastos-categoria?desde={Day(from)}&hasta={Day(to)}", cancellationToken);
+
+    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private async Task<KashReadResult> GetAsync<T>(string token, string path, CancellationToken cancellationToken)
     {
         try
         {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get, $"api/notificaciones?hoy={today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             using var response = await _http.SendAsync(request, cancellationToken);
@@ -46,10 +57,10 @@ public sealed class KashClient : IKashClient
                 return new KashReadResult.Unavailable($"HTTP {(int)response.StatusCode}");
             }
 
-            var body = await response.Content.ReadFromJsonAsync<Envelope>(Json, cancellationToken);
-            return body is null
+            var body = await response.Content.ReadFromJsonAsync<Envelope<T>>(Json, cancellationToken);
+            return body is null || body.Value is null
                 ? new KashReadResult.Unavailable("respuesta no reconocida")
-                : new KashReadResult.Ok(body.Value);
+                : new KashReadResult.Ok<T>(body.Value);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -67,5 +78,5 @@ public sealed class KashClient : IKashClient
     }
 
     /// <summary>El sobre con el que responden las API del kernel.</summary>
-    private sealed record Envelope(KashNotificaciones Value);
+    private sealed record Envelope<T>(T? Value);
 }

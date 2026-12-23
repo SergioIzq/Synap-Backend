@@ -2,6 +2,7 @@ using Synap.Application.Features.Calendar;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Synap.Application.Features.Journal;
+using Synap.Application.Features.Kash;
 using Synap.Application.Features.Memory.Commands;
 using Synap.Application.Features.Reminders;
 using Synap.Application.Features.Reminders.Commands;
@@ -46,6 +47,7 @@ public sealed partial class AssistantAgent
     private readonly IJournalRepository _journal;
     private readonly IAreaReadRepository _areas;
     private readonly IWorkTaskReadRepository _tasks;
+    private readonly KashFinancesReader _finances;
     private readonly ILogger<AssistantAgent> _logger;
 
     public AssistantAgent(
@@ -56,6 +58,7 @@ public sealed partial class AssistantAgent
         IJournalRepository journal,
         IAreaReadRepository areas,
         IWorkTaskReadRepository tasks,
+        KashFinancesReader finances,
         ILogger<AssistantAgent> logger)
     {
         _aiServiceClient = aiServiceClient;
@@ -65,6 +68,7 @@ public sealed partial class AssistantAgent
         _journal = journal;
         _areas = areas;
         _tasks = tasks;
+        _finances = finances;
         _logger = logger;
     }
 
@@ -79,18 +83,19 @@ public sealed partial class AssistantAgent
         string? timezone = null,
         QuestionLlm? llm = null)
     {
-        var run = new Run(userId, timezone);
+        var finances = await _finances.AccessAsync(userId, cancellationToken);
+        var run = new Run(userId, timezone, AgentTools.For(finances));
         // Compartido con la respuesta sin acciones de la misma pregunta: una sola espera entre las dos.
         llm ??= new QuestionLlm(_aiServiceClient, groqApiKey, groqModel);
         // The model needs the current moment and the user's timezone to turn "el viernes" into the
         // UTC instant set_reminder takes (assistant-reminders design.md Decision 6).
-        var messages = AgentPrompt.Messages(question, history, memory, DateTime.UtcNow, timezone);
+        var messages = AgentPrompt.Messages(question, history, memory, DateTime.UtcNow, timezone, finances);
         var retriedToolCall = false;
 
         for (var step = 1; step <= MaxSteps; step++)
         {
             // The last allowed step offers no tools, so the model has to answer with text.
-            var tools = step < MaxSteps ? AgentTools.All : null;
+            var tools = step < MaxSteps ? run.Tools : null;
             var result = await llm.StepAsync(messages, tools, cancellationToken);
 
             switch (result.Status)
@@ -173,7 +178,7 @@ public sealed partial class AssistantAgent
             messages.Add(AgentMessage.Assistant(text));
             messages.Add(AgentMessage.User(AgentClaimGuard.RetryInstruction(written)));
 
-            var retry = await llm.StepAsync(messages, AgentTools.All, cancellationToken);
+            var retry = await llm.StepAsync(messages, run.Tools, cancellationToken);
             steps++;
             if (retry.Status == AgentStepStatus.Ok && retry.ToolCalls.Count > 0)
             {
@@ -248,6 +253,7 @@ public sealed partial class AssistantAgent
             AgentTools.ListTasks => await ListTasksAsync(run, args, cancellationToken),
             AgentTools.CreateTask => await CreateTaskAsync(run, args, cancellationToken),
             AgentTools.ProposePlan => await ProposePlanAsync(run, args, cancellationToken),
+            AgentTools.GetFinances => await GetFinancesAsync(run, args, cancellationToken),
             _ => Error("unknown_tool"),
         };
     }
@@ -683,20 +689,27 @@ public sealed partial class AssistantAgent
     /// <summary>«Diario consultado: del 14 al 20 de diciembre», con el año solo si no es el actual.</summary>
     internal static string JournalReadLabel(JournalRange? range, string? query, DateOnly today)
     {
-        var es = CultureInfo.GetCultureInfo("es-ES");
         var words = string.IsNullOrEmpty(query) ? null : $"«{query}»";
-        if (range is not var (first, last))
+        if (range is null)
         {
             return $"Diario consultado: {words}";
         }
 
+        var period = PastPeriod(range, today);
+        return words is null ? $"Diario consultado: {period}" : $"Diario consultado: {period} ({words})";
+    }
+
+    /// <summary>«del 14 al 20 de diciembre», con el año solo si no es el actual.</summary>
+    private static string PastPeriod(JournalRange range, DateOnly today)
+    {
+        var es = CultureInfo.GetCultureInfo("es-ES");
+        var (first, last) = range;
         var format = first.Year == today.Year && last.Year == today.Year ? "d 'de' MMMM" : "d 'de' MMMM 'de' yyyy";
-        var period = first == last
+        return first == last
             ? first.ToString("dddd " + format, es)
             : first.Year == last.Year && first.Month == last.Month
                 ? $"del {first.Day} al {last.ToString(format, es)}"
                 : $"del {first.ToString(format, es)} al {last.ToString(format, es)}";
-        return words is null ? $"Diario consultado: {period}" : $"Diario consultado: {period} ({words})";
     }
 
     private static string? Clip(string? text, int max)
@@ -755,12 +768,13 @@ public sealed partial class AssistantAgent
     internal static string NoteLabel(string? title, string text) => NoteDisplay.Label(title, text);
 
     /// <summary>What one question has gathered so far.</summary>
-    private sealed class Run(Guid userId, string? timezone)
+    private sealed class Run(Guid userId, string? timezone, IReadOnlyList<AgentTool> tools)
     {
         private readonly List<AssistantSource> _sources = [];
 
         public Guid UserId { get; } = userId;
         public string? Timezone { get; } = timezone;
+        public IReadOnlyList<AgentTool> Tools { get; } = tools;
 
         /// <summary>
         /// Los eventos leídos en esta pregunta por su id corto (calendar-integration design.md

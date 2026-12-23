@@ -1,3 +1,4 @@
+using Synap.Application.Features.Kash;
 using Synap.Domain;
 using System.Text.Json;
 
@@ -21,6 +22,7 @@ internal static class AgentTools
     public const string ListTasks = "list_tasks";
     public const string CreateTask = "create_task";
     public const string ProposePlan = "propose_plan";
+    public const string GetFinances = "get_finances";
 
     public const int MaxSearchLimit = 8;
 
@@ -158,6 +160,25 @@ internal static class AgentTools
             }}
             """),
     ];
+
+    /// <summary>
+    /// Solo se envía a quien lo ha permitido: los demás no pagan sus tokens (finanzas-en-asistente
+    /// design.md D1 y D4). El periodo lo resuelve JournalRangeWording.
+    /// </summary>
+    public static readonly AgentTool Finances = Tool(GetFinances,
+        "Read the user's money from Kash: this month, budgets, charges, savings and balance forecast, or what they spent in a period.",
+        """
+        {"type": "object", "additionalProperties": false, "properties": {
+          "range": {"type": "string", "description": "For spending: the period in their own words, \"este mes\", \"noviembre\"."},
+          "category": {"type": "string", "description": "The spending category or tag they name."},
+          "amount": {"type": "number", "description": "Euros of a purchase they are considering."}
+        }}
+        """);
+
+    private static readonly IReadOnlyList<AgentTool> WithFinances = [.. All, Finances];
+
+    public static IReadOnlyList<AgentTool> For(KashAssistantAccess access)
+        => access == KashAssistantAccess.Allowed ? WithFinances : All;
 
     private static AgentTool Tool(string name, string description, string parameters)
         => new(name, description, JsonDocument.Parse(parameters).RootElement.Clone());

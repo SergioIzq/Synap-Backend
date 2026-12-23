@@ -45,7 +45,7 @@ public sealed class KashNoticesReader : KashReader
         };
     }
 
-    private static KashNotices Filter(KashNotificaciones data, DateTime localNow, string? timezone)
+    internal static KashNotices Filter(KashNotificaciones data, DateTime localNow, string? timezone)
     {
         var today = DateOnly.FromDateTime(localNow);
         var spent = data.GastadoMes.GroupBy(g => g.CategoriaId).ToDictionary(g => g.Key, g => g.Sum(x => x.Gastado));
@@ -75,6 +75,6 @@ public sealed class KashNoticesReader : KashReader
     }
 
     /// <summary>Kash guarda la hora del usuario sin zona; si algún día la envía, se respeta.</summary>
-    private static DateTime LocalTime(DateTime value, string? timezone)
+    internal static DateTime LocalTime(DateTime value, string? timezone)
         => value.Kind == DateTimeKind.Unspecified ? value : UserClock.ToLocal(value.ToUniversalTime(), timezone);
 }

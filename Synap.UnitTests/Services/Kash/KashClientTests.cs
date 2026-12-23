@@ -64,7 +64,7 @@ public class KashClientTests
         {"value":{
           "resumen":{"balanceTotal":3000.00,"ingresosMesActual":1800.00,"gastosMesActual":600.00,"balanceMesActual":1200.00,"totalCuentas":1,"ultimosMovimientos":[{"concepto":"No se usa","importe":1.00}],"alertas":[]},
           "programados":[{"fecha":"2026-12-24T09:30:00","tipo":"gasto","concepto":"Seguro","importe":340.00,"inversion":false}],
-          "ritmo":{"totalMes":560.00,"mediaMismoPeriodo":500.00,"variacion":0.12,"subidas":[]},
+          "ritmo":{"totalMes":560.00,"mediaMismoPeriodo":500.00,"variacion":0.12,"subidas":[{"categoriaNombre":"Ocio","actual":120.50,"media":60.00,"variacion":1.0083}]},
           "presupuestos":[{"id":"5d1c0f0e-0000-0000-0000-000000000001","categoriaId":"5d1c0f0e-0000-0000-0000-0000000000c1","categoriaNombre":"Ocio","importeMensual":100.00}],
           "gastadoMes":[{"categoriaId":"5d1c0f0e-0000-0000-0000-0000000000c1","categoriaNombre":"Ocio","gastado":120.50}],
           "objetivos":[{"id":"5d1c0f0e-0000-0000-0000-0000000000b1","nombre":"Viaje","importeObjetivo":2000.00,"importeAhorrado":750.00,"fechaCreacion":"2026-01-01T00:00:00"}],
@@ -81,6 +81,7 @@ public class KashClientTests
 
         Assert.Equal("https://kash.test/api/dashboard/completo?hoy=2026-12-23", handler.LastRequest!.RequestUri!.ToString());
         Assert.Equal(new KashResumen(3000m, 1800m, 600m), overview.Resumen);
+        Assert.Equal(new KashSubidaCategoria(120.5m, 60m, "Ocio"), Assert.Single(overview.Ritmo.Subidas));
         Assert.Equal(new KashObjetivo(2000m, 750m, "Viaje"), Assert.Single(overview.Objetivos));
         Assert.Equal(new DateTime(2027, 1, 2), Assert.Single(overview.Prevision).FechaNegativo);
 

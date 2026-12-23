@@ -147,10 +147,10 @@ public sealed partial class AssistantAgent
     private static void AddSpendingByCategory(JsonObject spending, IReadOnlyList<KashGastoCategoria> rows)
     {
         // Mismo criterio que Kash: invertir mueve dinero, no es gasto.
-        var counted = rows.Where(r => !AreaNames.Key(CategoryName(r)).StartsWith("inversi", StringComparison.Ordinal)).ToList();
+        var counted = rows.Where(r => !r.IsInvestment).ToList();
         var byCategory = counted
-            .GroupBy(r => AreaNames.Key(CategoryName(r)))
-            .Select(g => (Name: CategoryName(g.First()), Total: g.Sum(r => r.Total)))
+            .GroupBy(r => AreaNames.Key(r.Category))
+            .Select(g => (Name: g.First().Category, Total: g.Sum(r => r.Total)))
             .OrderByDescending(c => c.Total)
             .ToList();
 
@@ -175,7 +175,7 @@ public sealed partial class AssistantAgent
     {
         spending["status"] = "unknown_category";
         spending["asked"] = asked;
-        spending["categories"] = Names(rows.Select(CategoryName));
+        spending["categories"] = Names(rows.Select(r => r.Category));
         spending["tags"] = Names(rows.SelectMany(Tags));
         spending["say"] = "No hay ninguna categoría ni etiqueta con ese nombre: dilo, nombra las que hay y pregunta cuál es. No des ningún importe.";
 
@@ -187,10 +187,10 @@ public sealed partial class AssistantAgent
     private static (string Name, bool IsTag, decimal Total)? Match(IReadOnlyList<KashGastoCategoria> rows, string asked)
     {
         var key = AreaNames.Key(asked.TrimStart('#'));
-        var inCategory = rows.Where(r => AreaNames.Key(CategoryName(r)) == key).ToList();
+        var inCategory = rows.Where(r => AreaNames.Key(r.Category) == key).ToList();
         if (inCategory.Count > 0)
         {
-            return (CategoryName(inCategory[0]), false, inCategory.Sum(r => r.Total));
+            return (inCategory[0].Category, false, inCategory.Sum(r => r.Total));
         }
 
         var tagged = rows.Where(r => Tags(r).Any(t => AreaNames.Key(t) == key)).ToList();
@@ -198,9 +198,6 @@ public sealed partial class AssistantAgent
             ? (Tags(tagged[0]).First(t => AreaNames.Key(t) == key), true, tagged.Sum(r => r.Total))
             : null;
     }
-
-    private static string CategoryName(KashGastoCategoria row)
-        => string.IsNullOrWhiteSpace(row.CategoriaNombre) ? "Sin categoría" : row.CategoriaNombre;
 
     private static string[] Tags(KashGastoCategoria row)
         => (row.Etiquetas ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

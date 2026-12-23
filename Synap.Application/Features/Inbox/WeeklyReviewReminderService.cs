@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SergioIzq.Domain.Kernel.Interfaces;
+using Synap.Application.Features.Kash;
 using Synap.Application.Features.Users;
 using Synap.Domain;
 using Synap.Shared.Application.Interfaces;
@@ -18,8 +19,13 @@ public sealed class WeeklyReviewReminderService
     /// <summary>Tope por barrido, como el del briefing.</summary>
     public const int MaxPerSweep = 200;
 
+    /// <summary>Lo que se espera a Kash: el aviso sale igual sin su línea (dinero-en-revision-semanal D4).</summary>
+    private static readonly TimeSpan DefaultKashTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IUserWriteRepository _users;
     private readonly ReviewReader _reader;
+    private readonly KashWeekReader _kash;
+    private readonly TimeSpan _kashTimeout;
     private readonly ITelegramSender _telegram;
     private readonly IUnitOfWork _unitOfWork;
     private readonly AppOptions _app;
@@ -28,13 +34,17 @@ public sealed class WeeklyReviewReminderService
     public WeeklyReviewReminderService(
         IUserWriteRepository users,
         ReviewReader reader,
+        KashWeekReader kash,
         ITelegramSender telegram,
         IUnitOfWork unitOfWork,
         IOptions<AppOptions> app,
-        ILogger<WeeklyReviewReminderService> logger)
+        ILogger<WeeklyReviewReminderService> logger,
+        TimeSpan? kashTimeout = null)
     {
         _users = users;
         _reader = reader;
+        _kash = kash;
+        _kashTimeout = kashTimeout ?? DefaultKashTimeout;
         _telegram = telegram;
         _unitOfWork = unitOfWork;
         _app = app.Value;
@@ -78,7 +88,8 @@ public sealed class WeeklyReviewReminderService
                 }
 
                 var review = await _reader.BuildAsync(user, nowUtc, cancellationToken);
-                if (!await _telegram.SendAsync(new TelegramMessage(chatId, Text(review, _app.PublicBaseUrl)), cancellationToken))
+                var moneyPoints = await MoneyPointsAsync(user, nowUtc, cancellationToken);
+                if (!await _telegram.SendAsync(new TelegramMessage(chatId, Text(review, _app.PublicBaseUrl, moneyPoints)), cancellationToken))
                 {
                     _logger.LogWarning("No se pudo enviar el aviso semanal al usuario {UserId}; se reintentará", user.Id.Value);
                     continue;
@@ -108,15 +119,30 @@ public sealed class WeeklyReviewReminderService
         return sent;
     }
 
-    /// <summary>El mensaje: los recuentos de cada paso y el enlace a la revisión. Sin texto del usuario.</summary>
-    public static string Text(ReviewView review, string appBaseUrl)
+    /// <summary>Cuántos puntos de dinero hay por revisar; null si no tiene Kash o no contesta a tiempo.</summary>
+    private async Task<int?> MoneyPointsAsync(User user, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(_kashTimeout);
+        try
+        {
+            return await _kash.ReadAsync(user.Id.Value, nowUtc, user.Timezone, cts.Token) is KashWeekResult.Ok(var week) ? week.Points : null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>El mensaje: los recuentos de cada paso y el enlace a la revisión. Sin texto ni importes del usuario.</summary>
+    public static string Text(ReviewView review, string appBaseUrl, int? moneyPoints = null)
         => $"""
             🗓️ <b>Hora de tu revisión semanal</b>
 
             📥 Bandeja: {review.Inbox.Total}
             ⏰ Tareas vencidas: {review.Overdue.Total}
             📅 Próximos 7 días: {review.Upcoming.Total}
-            📝 Notas en curso o en pausa: {review.Notes.Total}
+            📝 Notas en curso o en pausa: {review.Notes.Total}{(moneyPoints is { } points ? $"\n💶 Puntos de dinero por revisar: {points}" : string.Empty)}
 
             <a href="{appBaseUrl.TrimEnd('/')}/app/revision">Empezar la revisión</a>
             """;

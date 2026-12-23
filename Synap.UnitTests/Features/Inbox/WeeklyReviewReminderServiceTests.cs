@@ -4,7 +4,9 @@ using Synap.Application.Features.Inbox;
 using Synap.Application.Features.Users;
 using Synap.Domain;
 using Synap.Shared.Application.Interfaces;
+using Synap.Application.Features.Kash;
 using Synap.UnitTests.Domain;
+using Synap.UnitTests.Features.Kash;
 using Synap.UnitTests.Features.Settings;
 
 namespace Synap.UnitTests.Features.Inbox;
@@ -18,14 +20,17 @@ public class WeeklyReviewReminderServiceTests
     private readonly FakeUserRepository _users = new();
     private readonly StubTelegram _telegram = new();
     private readonly StubInbox _inbox = new();
+    private readonly KashWorld _kash = new();
 
     private WeeklyReviewReminderService Service() => new(
         _users,
         new ReviewReader(_inbox, new StubTasks(), new StubReview()),
+        _kash.Week(),
         _telegram,
         new FakeUnitOfWork(),
         Options.Create(new AppOptions { PublicBaseUrl = "https://synap.test/" }),
-        NullLogger<WeeklyReviewReminderService>.Instance);
+        NullLogger<WeeklyReviewReminderService>.Instance,
+        TimeSpan.FromMilliseconds(50));
 
     private User Owner(bool telegram = true)
     {
@@ -53,6 +58,47 @@ public class WeeklyReviewReminderServiceTests
         Assert.Equal("555", message.ChatId);
         Assert.Contains("Bandeja: 3", message.Text);
         Assert.Contains("https://synap.test/app/revision", message.Text);
+        Assert.DoesNotContain("dinero", message.Text);
+    }
+
+    /// <summary>specs/revision-semanal «Puntos de dinero»: el número, sin importes ni nombres.</summary>
+    [Fact]
+    public async Task With_kash_it_counts_the_money_points_without_amounts_or_names()
+    {
+        _kash.Connect(Owner().Id.Value);
+        var leisure = Guid.NewGuid();
+        _kash.Says(
+            budgets: [new KashPresupuesto(leisure, 100, "Ocio")], spent: [new KashGastado(leisure, 777)],
+            increases: [new KashSubida(12.99m, 14.99m, "Netflix")]);
+        _kash.WeekIsQuiet();
+
+        Assert.Equal(1, await Service().SweepAsync(SundayEveningUtc));
+
+        var text = Assert.Single(_telegram.Sent).Text;
+        Assert.Contains("Puntos de dinero por revisar: 2\n", text.ReplaceLineEndings("\n"));
+        foreach (var secret in new[] { "777", "14,99", "14.99", "Ocio", "Netflix", "€" })
+        {
+            Assert.DoesNotContain(secret, text);
+        }
+    }
+
+    /// <summary>specs/revision-semanal «Kash caído al avisar», caído o colgado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Without_an_answer_from_kash_it_is_sent_without_that_line(bool hangs)
+    {
+        _kash.Connect(Owner().Id.Value);
+        _kash.WeekIsQuiet();
+        _kash.Client.HangsForever = hangs;
+        _kash.Client.Result = new KashReadResult.Unavailable("caído");
+        _inbox.Count = 3;
+
+        Assert.Equal(1, await Service().SweepAsync(SundayEveningUtc));
+
+        var text = Assert.Single(_telegram.Sent).Text;
+        Assert.Contains("Bandeja: 3", text);
+        Assert.DoesNotContain("dinero", text);
     }
 
     [Fact]

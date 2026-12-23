@@ -30,7 +30,7 @@ public class AgentFinancesToolTests
 
     private void Overview(KashPrevision[]? forecast = null, KashProgramado[]? charges = null, decimal usual = 500, decimal spent = 560)
         => _kash.Client.Overview = new KashReadResult.Ok<KashPanorama>(new KashPanorama(
-            new KashResumen(3_000, 1_800, 600), charges ?? [], new KashRitmo(spent, usual),
+            new KashResumen(3_000, 1_800, 600), charges ?? [], new KashRitmo(spent, usual, []),
             [new KashPresupuesto(Food, 200, "Comida"), new KashPresupuesto(Guid.NewGuid(), 50, "Ocio")],
             [new KashGastado(Food, 230.5m)],
             [new KashObjetivo(2_000, 750, "Viaje")], forecast ?? []));

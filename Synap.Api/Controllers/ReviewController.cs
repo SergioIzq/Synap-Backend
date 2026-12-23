@@ -22,6 +22,11 @@ public class ReviewController : AbsController
     public async Task<IActionResult> Get()
         => await SendAndHandleAsync(new GetReviewQuery());
 
+    /// <summary>El paso «Dinero», aparte para que Kash no retrase los demás.</summary>
+    [HttpGet("money")]
+    public async Task<IActionResult> GetMoney()
+        => await SendAndHandleAsync(new GetReviewMoneyQuery());
+
     [HttpPost("complete")]
     public async Task<IActionResult> Complete()
         => await SendAndHandleAsync(new CompleteReviewCommand());

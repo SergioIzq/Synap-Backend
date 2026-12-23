@@ -70,7 +70,7 @@ public sealed class BriefingDispatcher
                 return BriefingDispatchResult.NothingToReport;
             }
 
-            text = BriefingMessage.NothingToReport;
+            text = BriefingMessage.EmptyAnswer(content);
         }
 
         var sent = await _telegramSender.SendAsync(new TelegramMessage(user.TelegramChatId!, text), cancellationToken);

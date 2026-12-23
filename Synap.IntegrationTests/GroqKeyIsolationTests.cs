@@ -60,7 +60,9 @@ public class GroqKeyIsolationTests
             var settingsB = await new GetSettingsQueryHandler(
                     new UserWriteRepository(context), new StaticUserContext(userB),
                     new Synap.Infrastructure.Persistence.Data.Calendar.CalendarConnectionReadRepository(context),
-                    _options)
+                    new Synap.Infrastructure.Persistence.Data.Kash.KashConnectionRepository(context),
+                    _options,
+                    Options.Create(new Synap.Application.Features.Kash.KashOptions()))
                 .Handle(new GetSettingsQuery(), default);
             Assert.False(settingsB.Value.Ai.HasGroqKey);
             Assert.Null(settingsB.Value.Ai.GroqKeyMasked);

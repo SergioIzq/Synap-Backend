@@ -598,6 +598,45 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.ToTable("journal_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Synap.Domain.KashConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTime>("ConnectedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("InBriefing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_briefing");
+
+                    b.Property<DateTime?>("NeedsReconnectSince")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("needs_reconnect_since");
+
+                    b.Property<string>("TokenEncrypted")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_encrypted");
+
+                    b.Property<string>("TokenLast4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("token_last4");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("kash_connections", (string)null);
+                });
+
             modelBuilder.Entity("Synap.Domain.MemoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1217,6 +1256,15 @@ namespace Synap.Infrastructure.Persistence.Migrations
                     b.HasOne("Synap.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Synap.Domain.KashConnection", b =>
+                {
+                    b.HasOne("Synap.Domain.User", null)
+                        .WithOne()
+                        .HasForeignKey("Synap.Domain.KashConnection", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -94,7 +94,8 @@ public sealed record BriefingContent(
     BriefingSection<BriefingNote> InProgress,
     BriefingSection<BriefingNote> Pending,
     BriefingSection<BriefingNote> UntaggedNotes,
-    IReadOnlyList<BriefingResurfacedNote>? Resurfaced = null)
+    IReadOnlyList<BriefingResurfacedNote>? Resurfaced = null,
+    KashMoney? Money = null)
 {
     public static BriefingContent Empty { get; } =
         new(BriefingCalendar.Default, BriefingSection<BriefingReminder>.Empty,
@@ -115,11 +116,13 @@ public sealed record BriefingContent(
     /// <summary>
     /// Nothing to report. The automatic briefing stays silent on such a day and resolves it
     /// anyway; one the user asked for still answers, saying so (specs/briefing).
-    /// A stale-calendar notice does not count as content (specs/briefing "Solo el aviso").
+    /// A stale-calendar notice does not count as content (specs/briefing "Solo el aviso"), y del
+    /// dinero solo cuentan los cargos y las cuentas en negativo (<see cref="KashNotices.IsWorthABriefing"/>).
     /// </summary>
     public bool IsEmpty =>
         !HasEvents && RemindersToday.IsEmpty && InProgress.IsEmpty && Pending.IsEmpty
-        && UntaggedNotes.IsEmpty && ResurfacedNotes.Count == 0;
+        && UntaggedNotes.IsEmpty && ResurfacedNotes.Count == 0
+        && Money is not KashMoney.Ok { Notices.IsWorthABriefing: true };
 
     private bool HasEvents => Calendar is BriefingCalendar.Events { Section.IsEmpty: false };
 }

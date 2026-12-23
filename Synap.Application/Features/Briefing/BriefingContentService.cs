@@ -1,5 +1,6 @@
 using Synap.Domain;
 using Synap.Application.Features.Calendar;
+using Synap.Application.Features.Kash;
 using Synap.Shared.Application.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +21,8 @@ public sealed class BriefingContentService
     private readonly IAiServiceClient _aiServiceClient;
     private readonly TimeSpan _calendarTimeout;
     private readonly DormantNotePicker _dormantNotePicker;
+    private readonly KashNoticesReader? _kash;
+    private readonly TimeSpan _kashTimeout;
 
     public BriefingContentService(
         IBriefingReadRepository briefingReadRepository,
@@ -27,7 +30,9 @@ public sealed class BriefingContentService
         ICalendarSynchronizer calendarSynchronizer,
         IAiServiceClient aiServiceClient,
         TimeSpan? calendarTimeout = null,
-        TimeSpan? resurfacingTimeout = null)
+        TimeSpan? resurfacingTimeout = null,
+        KashNoticesReader? kash = null,
+        TimeSpan? kashTimeout = null)
     {
         _briefingReadRepository = briefingReadRepository;
         _calendarReader = calendarReader;
@@ -35,6 +40,8 @@ public sealed class BriefingContentService
         _aiServiceClient = aiServiceClient;
         _calendarTimeout = calendarTimeout ?? TimeSpan.FromSeconds(10);
         _dormantNotePicker = new DormantNotePicker(briefingReadRepository, aiServiceClient, resurfacingTimeout);
+        _kash = kash;
+        _kashTimeout = kashTimeout ?? TimeSpan.FromSeconds(5);
     }
 
     /// <summary>
@@ -65,7 +72,30 @@ public sealed class BriefingContentService
         var resurfaced = await _dormantNotePicker.PickAsync(
             userId, nowUtc, BriefingLimits.ResurfacedPerBriefing, cancellationToken);
 
-        return new BriefingContent(calendar, reminders, inProgress, pending, untagged, resurfaced);
+        var money = await MoneyAsync(userId, nowUtc, timezone, cancellationToken);
+
+        return new BriefingContent(calendar, reminders, inProgress, pending, untagged, resurfaced, money);
+    }
+
+    /// <summary>Los avisos de Kash, con un máximo de espera: Kash no puede retener el briefing.</summary>
+    private async Task<KashMoney?> MoneyAsync(
+        Guid userId, DateTime nowUtc, string? timezone, CancellationToken cancellationToken)
+    {
+        if (_kash is null)
+        {
+            return null;
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(_kashTimeout);
+        try
+        {
+            return await _kash.ReadAsync(userId, nowUtc, timezone, forBriefing: true, cts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new KashMoney.Unavailable();
+        }
     }
 
     /// <summary>

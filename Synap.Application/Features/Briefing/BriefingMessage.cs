@@ -48,6 +48,8 @@ public static class BriefingMessage
             return $"{at} · {Escape(r.Text)}{note}";
         });
 
+        MoneySection(text, content.Money);
+
         // In progress before pending, and both before the untagged notes: the shortest and most
         // urgent section first, so the three things actually at hand are not read past
         // (note-status design.md Decision 7).
@@ -60,6 +62,60 @@ public static class BriefingMessage
 
         return text.ToString();
     }
+
+    /// <summary>
+    /// La respuesta a un briefing pedido sin nada que contar. Si Kash tiene algo que no basta para
+    /// enviarlo solo (un presupuesto superado), se añade: quien pregunta debe verlo.
+    /// </summary>
+    public static string EmptyAnswer(BriefingContent content)
+    {
+        var text = new StringBuilder(NothingToReport);
+        MoneySection(text, content.Money);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Los avisos de Kash (specs/briefing «El briefing incluye los avisos de Kash»): lo que puede
+    /// salir mal primero. Sin conexión, sin el ajuste o sin avisos no dice nada.
+    /// </summary>
+    private static void MoneySection(StringBuilder text, KashMoney? money)
+    {
+        switch (money)
+        {
+            case KashMoney.Unavailable:
+                text.Append("\n\n💶 No se ha podido consultar Kash.");
+                return;
+            case KashMoney.NeedsReconnect:
+                text.Append("\n\n💶 Kash ya no acepta la conexión. Reconéctalo en Configuración.");
+                return;
+            case KashMoney.Ok({ IsEmpty: false } notices):
+                text.Append("\n\n💶 <b>Dinero</b>");
+                MoneyLines(text, notices.Accounts, a =>
+                    $"⚠️ {Escape(a.Name)} quedará en negativo el {a.FirstNegativeOn.ToString("d 'de' MMMM", Spanish)} (hasta {Euros(a.LowestBalance)})");
+                MoneyLines(text, notices.Charges, c =>
+                    $"{(c.IsToday ? "Hoy" : "Mañana")} se cobra {Escape(c.Concept)}: {Euros(c.Amount)}");
+                MoneyLines(text, notices.Budgets, b =>
+                    $"Presupuesto superado en {Escape(b.Category)}: {Euros(b.Spent)} de {Euros(b.Limit)}");
+                MoneyLines(text, notices.PriceIncreases, p =>
+                    $"Ha subido {Escape(p.Concept)}: de {Euros(p.PreviousAmount)} a {Euros(p.NewAmount)}");
+                return;
+        }
+    }
+
+    private static void MoneyLines<T>(StringBuilder text, IReadOnlyList<T> items, Func<T, string> line)
+    {
+        foreach (var item in items.Take(BriefingLimits.ItemsPerSection))
+        {
+            text.Append($"\n· {line(item)}");
+        }
+
+        if (items.Count > BriefingLimits.ItemsPerSection)
+        {
+            text.Append($"\n<i>… y {items.Count - BriefingLimits.ItemsPerSection} más</i>");
+        }
+    }
+
+    private static string Euros(decimal amount) => $"{amount.ToString("N2", Spanish)} €";
 
     private static void ResurfacedSection(StringBuilder text, IReadOnlyList<BriefingResurfacedNote> notes)
     {

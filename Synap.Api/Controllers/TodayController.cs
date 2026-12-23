@@ -21,4 +21,9 @@ public class TodayController : AbsController
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] Guid? areaId = null)
         => await SendAndHandleAsync(new GetTodayQuery(areaId));
+
+    /// <summary>La sección «Dinero», con los avisos de Kash. Aparte: Kash no puede retrasar lo demás.</summary>
+    [HttpGet("money")]
+    public async Task<IActionResult> GetMoney()
+        => await SendAndHandleAsync(new GetTodayMoneyQuery());
 }

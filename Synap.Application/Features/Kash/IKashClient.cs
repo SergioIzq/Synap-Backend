@@ -1,3 +1,5 @@
+using Synap.Domain;
+
 namespace Synap.Application.Features.Kash;
 
 /// <summary>Lee de Kash con el token de un usuario. Solo tiene operaciones de lectura.</summary>
@@ -64,8 +66,10 @@ public sealed record KashResumen(decimal BalanceTotal, decimal IngresosMesActual
 /// <summary><paramref name="Tipo"/> es «gasto» o «ingreso».</summary>
 public sealed record KashProgramado(DateTime Fecha, string Tipo, decimal Importe, string? Concepto = null);
 
-/// <summary>Lo gastado hasta hoy y la media de los mismos días de los tres meses anteriores.</summary>
-public sealed record KashRitmo(decimal TotalMes, decimal MediaMismoPeriodo);
+/// <summary>Lo gastado hasta hoy, la media de los mismos días de los tres meses anteriores y las categorías al alza.</summary>
+public sealed record KashRitmo(decimal TotalMes, decimal MediaMismoPeriodo, IReadOnlyList<KashSubidaCategoria> Subidas);
+
+public sealed record KashSubidaCategoria(decimal Actual, decimal Media, string? CategoriaNombre = null);
 
 public sealed record KashObjetivo(decimal ImporteObjetivo, decimal ImporteAhorrado, string? Nombre = null, DateTime? FechaLimite = null);
 
@@ -74,4 +78,10 @@ public sealed record KashPrevision(
     decimal SaldoActual, decimal SaldoMinimo, DateTime FechaMinimo, string? Nombre = null, DateTime? FechaNegativo = null);
 
 /// <summary>Una fila de GET /api/dashboard/gastos-categoria; las etiquetas van separadas por comas.</summary>
-public sealed record KashGastoCategoria(decimal Total, string? CategoriaNombre = null, string? Etiquetas = null);
+public sealed record KashGastoCategoria(decimal Total, string? CategoriaNombre = null, string? Etiquetas = null)
+{
+    public string Category => string.IsNullOrWhiteSpace(CategoriaNombre) ? "Sin categoría" : CategoriaNombre;
+
+    /// <summary>Mismo criterio que Kash: «Inversión» e «Inversiones» mueven dinero, no son gasto.</summary>
+    public bool IsInvestment => AreaNames.Key(Category).StartsWith("inversi", StringComparison.Ordinal);
+}

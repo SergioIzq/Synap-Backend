@@ -107,6 +107,10 @@ internal sealed class KashWorld
 
     public RecordingLogger<KashFinancesReader> FinancesLogger { get; } = new();
 
+    public RecordingLogger<KashWeekReader> WeekLogger { get; } = new();
+
+    public KashWeekReader Week() => new(Connections, Client, Protector, Options, WeekLogger);
+
     public KashNoticesReader Reader() => new(Connections, Client, Protector, Options, Logger);
 
     public KashFinancesReader Finances() => new(Connections, Client, Protector, Options, FinancesLogger);
@@ -117,6 +121,14 @@ internal sealed class KashWorld
         connection.IncludeInBriefing(inBriefing);
         connection.AllowInAssistant(inAssistant);
         Connections.Add(connection);
+    }
+
+    /// <summary>Panorama y gastos sin nada que contar, para probar solo los avisos.</summary>
+    public void WeekIsQuiet()
+    {
+        Client.Overview = new KashReadResult.Ok<KashPanorama>(
+            new KashPanorama(new KashResumen(0, 0, 0), [], new KashRitmo(0, 0, []), [], [], [], []));
+        Client.Spending = (_, _) => new KashReadResult.Ok<IReadOnlyList<KashGastoCategoria>>([]);
     }
 
     public void Says(

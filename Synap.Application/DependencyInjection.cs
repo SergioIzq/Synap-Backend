@@ -18,6 +18,7 @@ public static class DependencyInjection
         services.AddScoped<AiUsageRecorder>();
         services.AddScoped<Features.Kash.KashNoticesReader>();
         services.AddScoped<Features.Kash.KashFinancesReader>();
+        services.AddScoped<Features.Kash.KashWeekReader>();
         services.AddScoped<Features.Briefing.BriefingContentService>();
         services.AddScoped<Features.Briefing.IDormantNotePicker, Features.Briefing.DormantNotePicker>();
 

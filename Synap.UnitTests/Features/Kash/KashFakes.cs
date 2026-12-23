@@ -91,6 +91,16 @@ internal sealed class FakeKashClient : IKashClient
         FinanceCalls.Add($"{from:yyyy-MM-dd}..{to:yyyy-MM-dd}");
         return Task.FromResult(Spending(from, to));
     }
+
+    public int GoalCalls { get; private set; }
+
+    public KashReadResult Goals { get; set; } = new KashReadResult.Unavailable("sin preparar");
+
+    public Task<KashReadResult> ReadGoalsAsync(string token, CancellationToken cancellationToken = default)
+    {
+        GoalCalls++;
+        return Task.FromResult(Goals);
+    }
 }
 
 /// <summary>Un Kash de pruebas entero: conexiones, cliente y lector.</summary>
@@ -110,6 +120,10 @@ internal sealed class KashWorld
     public RecordingLogger<KashWeekReader> WeekLogger { get; } = new();
 
     public KashWeekReader Week() => new(Connections, Client, Protector, Options, WeekLogger);
+
+    public KashGoalsReader Goals() => new(Connections, Client, Protector, Options, new RecordingLogger<KashGoalsReader>());
+
+    public void Saves(params KashAhorro[] goals) => Client.Goals = new KashReadResult.Ok<IReadOnlyList<KashAhorro>>(goals);
 
     public KashNoticesReader Reader() => new(Connections, Client, Protector, Options, Logger);
 

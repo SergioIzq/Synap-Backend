@@ -13,6 +13,9 @@ public interface IKashClient
 
     /// <summary>Lo gastado entre dos días, por categoría y etiquetas: una lista de <see cref="KashGastoCategoria"/>.</summary>
     Task<KashReadResult> ReadSpendingAsync(string token, DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+
+    /// <summary>Los objetivos de ahorro: una lista de <see cref="KashAhorro"/>.</summary>
+    Task<KashReadResult> ReadGoalsAsync(string token, CancellationToken cancellationToken = default);
 }
 
 public abstract record KashReadResult
@@ -76,6 +79,11 @@ public sealed record KashObjetivo(decimal ImporteObjetivo, decimal ImporteAhorra
 /// <summary>El saldo previsto de una cuenta a 30 días, con su punto más bajo.</summary>
 public sealed record KashPrevision(
     decimal SaldoActual, decimal SaldoMinimo, DateTime FechaMinimo, string? Nombre = null, DateTime? FechaNegativo = null);
+
+/// <summary>
+/// Una fila de GET /api/objetivos. Si el ahorro está ligado a una cuenta, lo ahorrado es su saldo.
+/// </summary>
+public sealed record KashAhorro(Guid Id, decimal ImporteObjetivo, decimal ImporteAhorrado, string? Nombre = null, DateTime? FechaLimite = null);
 
 /// <summary>Una fila de GET /api/dashboard/gastos-categoria; las etiquetas van separadas por comas.</summary>
 public sealed record KashGastoCategoria(decimal Total, string? CategoriaNombre = null, string? Etiquetas = null)

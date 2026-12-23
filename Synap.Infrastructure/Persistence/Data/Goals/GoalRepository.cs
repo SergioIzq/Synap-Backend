@@ -29,6 +29,15 @@ public sealed class GoalRepository : AbsWriteRepository<Goal, GoalId>, IGoalRepo
         return await Context.Set<Goal>().AsNoTracking().Where(g => g.AreaId == area).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Goal>> ListKashLinkedAsync(Guid areaId, CancellationToken cancellationToken = default)
+        => await KashLinkedQuery(areaId).ToListAsync(cancellationToken);
+
+    internal IQueryable<Goal> KashLinkedQuery(Guid areaId)
+    {
+        var area = AreaId.CreateFromDatabase(areaId);
+        return Context.Set<Goal>().AsTracking().Where(g => g.AreaId == area && g.KashGoalId != null && g.AchievedAt == null);
+    }
+
     public Task<int> CountByAreaAsync(Guid areaId, CancellationToken cancellationToken = default)
     {
         var area = AreaId.CreateFromDatabase(areaId);

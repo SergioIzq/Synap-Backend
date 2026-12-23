@@ -1,6 +1,7 @@
 using SergioIzq.Domain.Kernel.Abstractions.Results;
 using Synap.Application.Features.Goals;
 using Synap.Domain;
+using Synap.UnitTests.Features.Kash;
 using Synap.UnitTests.Features.Settings;
 
 namespace Synap.UnitTests.Features.Goals;
@@ -15,6 +16,9 @@ internal sealed class FakeGoalRepository(Guid owner) : IGoalRepository
 
     public Task<IReadOnlyList<Goal>> ListByAreaAsync(Guid areaId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<Goal>>([.. Goals.Where(g => g.AreaId.Value == areaId)]);
+
+    public Task<IReadOnlyList<Goal>> ListKashLinkedAsync(Guid areaId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Goal>>([.. Goals.Where(g => g.AreaId.Value == areaId && g.KashGoalId is not null && g.AchievedAt is null)]);
 
     public Task<int> CountByAreaAsync(Guid areaId, CancellationToken cancellationToken = default)
         => Task.FromResult(Goals.Count(g => g.AreaId.Value == areaId));
@@ -94,7 +98,7 @@ public class GoalCommandTests
         _other = _areas.Add();
     }
 
-    private GoalCommandHandlers Handlers(Guid? user = null) => new(_goals, _areas, _unitOfWork, new FakeUserContext(user ?? User));
+    private GoalCommandHandlers Handlers(Guid? user = null) => new(_goals, _areas, new KashWorld().Goals(), _unitOfWork, new FakeUserContext(user ?? User));
 
     private Task<Result<Guid>> CreateAsync(Guid area, string title = "Lanzar", string measure = "tasks", GoalInput? input = null, Guid? user = null)
         => Handlers(user).Handle(new CreateGoalCommand(area, measure, input ?? new GoalInput(title)), CancellationToken.None);

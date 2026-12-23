@@ -20,7 +20,9 @@ using Synap.Infrastructure.Services.Calendar;
 using Synap.Infrastructure.Services.Email;
 using Synap.Application.Features.Briefing;
 using Synap.Application.Features.Calendar;
+using Synap.Application.Features.Kash;
 using Synap.Application.Features.Reminders;
+using Synap.Infrastructure.Services.Kash;
 using Synap.Infrastructure.Services.Secrets;
 using Synap.Infrastructure.Services.Telegram;
 using Synap.Shared.Application.BackgroundJobs;
@@ -151,6 +153,19 @@ public static class DependencyInjection
         services.AddHostedService<CalendarSyncHostedService>();
         services.AddSingleton<IManualSyncRateLimit, InMemoryManualSyncRateLimit>();
 
+        // Kash (conexion-y-avisos-kash design.md D2). Sin dirección, la integración no se ofrece; una
+        // mal escrita detiene el arranque en lugar de fallar en cada lectura.
+        services.Configure<KashOptions>(configuration.GetSection(KashOptions.SectionName));
+        services.AddScoped<IKashConnectionRepository, Persistence.Data.Kash.KashConnectionRepository>();
+        var kashBaseUrl = KashUrl(configuration, nameof(KashOptions.BaseUrl));
+        KashUrl(configuration, nameof(KashOptions.WebUrl));
+        services.AddHttpClient<IKashClient, KashClient>(client =>
+        {
+            client.BaseAddress = kashBaseUrl;
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.MaxResponseContentBufferSize = 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(KashClient.CreateHandler);
+
         services.AddHttpClient<ITelegramSender, TelegramSender>(client =>
         {
             client.BaseAddress = new Uri("https://api.telegram.org/");
@@ -196,5 +211,19 @@ public static class DependencyInjection
         services.AddKernelUserContext();
 
         return services;
+    }
+
+    private static Uri? KashUrl(IConfiguration configuration, string key)
+    {
+        var value = configuration[$"{KashOptions.SectionName}:{key}"];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return Uri.TryCreate(value.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var url)
+            && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
+            ? url
+            : throw new InvalidOperationException($"'{KashOptions.SectionName}:{key}' no es una dirección http(s) válida.");
     }
 }

@@ -277,7 +277,7 @@ public class BriefingDeliveryServiceTests
         Assert.Equal(["madrid", "mexico"], _telegram.Sent.Select(m => m.ChatId));
     }
 
-    private sealed class FakeBriefingReadRepository : IBriefingReadRepository
+    internal sealed class FakeBriefingReadRepository : IBriefingReadRepository
     {
         public Func<Guid, BriefingSection<BriefingNote>> UntaggedFor { get; set; } = _ => BriefingSection<BriefingNote>.Empty;
 

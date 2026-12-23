@@ -24,4 +24,4 @@ public sealed record AiSettingsResponse(
 
 public sealed record SettingsResponse(
     string Email, AiSettingsResponse Ai, BriefingSettingsResponse Briefing, Calendar.CalendarSettingsResponse Calendar,
-    WeeklyReviewSettingsResponse? WeeklyReview = null);
+    WeeklyReviewSettingsResponse? WeeklyReview = null, Kash.KashSettingsResponse? Kash = null);

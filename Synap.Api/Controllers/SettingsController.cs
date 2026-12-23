@@ -5,6 +5,7 @@ using SergioIzq.AspNetCore.Kernel.Controllers;
 using Synap.Application.Features.Reminders.Commands;
 using Synap.Application.Features.Briefing.Commands;
 using Synap.Application.Features.Calendar.Commands;
+using Synap.Application.Features.Kash;
 
 using Synap.Application.Features.Settings.Commands;
 using Synap.Application.Features.Settings.Queries;
@@ -100,6 +101,26 @@ public class SettingsController : AbsController
     [HttpDelete("calendar")]
     public async Task<IActionResult> DisconnectCalendar()
         => await SendAndHandleAsync(new DisconnectCalendarCommand());
+
+    // ---- Kash (specs/conexion-kash) ----
+
+    /// <summary>Conecta Kash tras comprobar el token con Kash; un fallo conserva la conexión anterior.</summary>
+    [HttpPut("kash")]
+    public async Task<IActionResult> ConnectKash([FromBody] ConnectKashRequest request)
+        => await SendAndHandleAsync(new ConnectKashCommand(request.Token));
+
+    /// <summary>Si el briefing incluye los avisos de Kash; entonces los importes van por Telegram.</summary>
+    [HttpPut("kash/briefing")]
+    public async Task<IActionResult> SetKashBriefing([FromBody] SetKashBriefingRequest request)
+        => await SendAndHandleAsync(new SetKashBriefingCommand(request.Include));
+
+    [HttpDelete("kash")]
+    public async Task<IActionResult> DisconnectKash()
+        => await SendAndHandleAsync(new DisconnectKashCommand());
+
+    public sealed record ConnectKashRequest(string? Token);
+
+    public sealed record SetKashBriefingRequest(bool Include);
 
     public sealed record SaveGroqKeyRequest(string ApiKey);
 

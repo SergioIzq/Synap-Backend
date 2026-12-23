@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Synap.Application.Features.Assistant.Agent;
 using Synap.Application.Features.Assistant.Queries;
+using Synap.Application.Features.Kash;
 using Synap.Application.Features.Memory.Commands;
 using Synap.Application.Features.Notes.Commands.AddTag;
 using Synap.Application.Features.Notes.Commands.Create;
@@ -10,6 +11,7 @@ using Synap.Application.Features.Settings.Commands;
 using Synap.Application.Features.Settings.Queries;
 using Synap.Domain;
 using Synap.UnitTests.Domain;
+using Synap.UnitTests.Features.Kash;
 
 namespace Synap.UnitTests.Features.Settings;
 
@@ -45,7 +47,7 @@ public class SettingsHandlersTests
     {
         GiveUserKey();
 
-        var result = await new GetSettingsQueryHandler(_users, _context, new FakeCalendarConnectionView(), _options).Handle(new GetSettingsQuery(), default);
+        var result = await new GetSettingsQueryHandler(_users, _context, new FakeCalendarConnectionView(), new FakeKashConnections(), _options, Options.Create(new KashOptions())).Handle(new GetSettingsQuery(), default);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("user@example.com", result.Value.Email);
@@ -58,7 +60,7 @@ public class SettingsHandlersTests
     [Fact]
     public async Task GetSettings_without_key()
     {
-        var result = await new GetSettingsQueryHandler(_users, _context, new FakeCalendarConnectionView(), _options).Handle(new GetSettingsQuery(), default);
+        var result = await new GetSettingsQueryHandler(_users, _context, new FakeCalendarConnectionView(), new FakeKashConnections(), _options, Options.Create(new KashOptions())).Handle(new GetSettingsQuery(), default);
 
         Assert.False(result.Value.Ai.HasGroqKey);
         Assert.Null(result.Value.Ai.GroqKeyMasked);

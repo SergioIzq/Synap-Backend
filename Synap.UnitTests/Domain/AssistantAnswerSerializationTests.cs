@@ -33,6 +33,7 @@ public class AssistantAnswerSerializationTests
     [InlineData(AssistantActionType.TaskCreated, "taskCreated")]
     [InlineData(AssistantActionType.TasksRead, "tasksRead")]
     [InlineData(AssistantActionType.DayPlanned, "dayPlanned")]
+    [InlineData(AssistantActionType.FinancesRead, "financesRead")]
     public void Action_type_is_serialized_with_its_camelCase_wire_name(AssistantActionType type, string expected)
     {
         var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };

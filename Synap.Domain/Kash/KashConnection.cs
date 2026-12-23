@@ -31,6 +31,9 @@ public sealed class KashConnection : AbsEntity<UserId>
     /// <summary>Si el briefing lleva los importes a Telegram; desactivado por defecto (D7).</summary>
     public bool InBriefing { get; private set; }
 
+    /// <summary>Si el asistente puede leer las finanzas, que pasan por Groq; desactivado por defecto.</summary>
+    public bool InAssistant { get; private set; }
+
     public static KashConnection Create(Guid userId, string tokenEncrypted, string tokenLast4, DateTime nowUtc)
     {
         var connection = new KashConnection(UserId.CreateFromDatabase(userId));
@@ -38,7 +41,7 @@ public sealed class KashConnection : AbsEntity<UserId>
         return connection;
     }
 
-    /// <summary>Conectar de nuevo sustituye el token y conserva el ajuste del briefing.</summary>
+    /// <summary>Conectar de nuevo sustituye el token y conserva los ajustes.</summary>
     public void ReplaceToken(string tokenEncrypted, string tokenLast4, DateTime nowUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenEncrypted);
@@ -51,6 +54,8 @@ public sealed class KashConnection : AbsEntity<UserId>
     }
 
     public void IncludeInBriefing(bool include) => InBriefing = include;
+
+    public void AllowInAssistant(bool allow) => InAssistant = allow;
 }
 
 public interface IKashConnectionRepository : IWriteRepository<KashConnection, UserId>

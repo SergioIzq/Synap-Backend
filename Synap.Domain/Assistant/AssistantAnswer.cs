@@ -112,4 +112,7 @@ public enum AssistantActionType
 
     /// <summary>Un plan propuesto y no reservado: tampoco escribe.</summary>
     [JsonStringEnumMemberName("dayPlanned")] DayPlanned,
+
+    /// <summary>Lectura de las finanzas: solo el periodo o la categoría, nunca importes (finanzas-en-asistente).</summary>
+    [JsonStringEnumMemberName("financesRead")] FinancesRead,
 }

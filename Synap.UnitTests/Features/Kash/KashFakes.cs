@@ -58,7 +58,7 @@ internal sealed class FakeKashClient : IKashClient
 
     public List<(string Token, DateOnly Today)> Calls { get; } = [];
 
-    public KashReadResult Result { get; set; } = new KashReadResult.Ok(NothingToSay);
+    public KashReadResult Result { get; set; } = new KashReadResult.Ok<KashNotificaciones>(NothingToSay);
 
     public bool HangsForever { get; set; }
 
@@ -71,6 +71,25 @@ internal sealed class FakeKashClient : IKashClient
         }
 
         return Result;
+    }
+
+    /// <summary>Las lecturas del asistente: «completo» o «desde..hasta».</summary>
+    public List<string> FinanceCalls { get; } = [];
+
+    public KashReadResult Overview { get; set; } = new KashReadResult.Unavailable("sin preparar");
+
+    public Func<DateOnly, DateOnly, KashReadResult> Spending { get; set; } = (_, _) => new KashReadResult.Unavailable("sin preparar");
+
+    public Task<KashReadResult> ReadOverviewAsync(string token, DateOnly today, CancellationToken cancellationToken = default)
+    {
+        FinanceCalls.Add($"completo {today:yyyy-MM-dd}");
+        return Task.FromResult(Overview);
+    }
+
+    public Task<KashReadResult> ReadSpendingAsync(string token, DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+    {
+        FinanceCalls.Add($"{from:yyyy-MM-dd}..{to:yyyy-MM-dd}");
+        return Task.FromResult(Spending(from, to));
     }
 }
 
@@ -86,18 +105,23 @@ internal sealed class KashWorld
     public IOptions<KashOptions> Options { get; set; } =
         Microsoft.Extensions.Options.Options.Create(new KashOptions { BaseUrl = "https://kash.test", WebUrl = "https://web.kash.test" });
 
+    public RecordingLogger<KashFinancesReader> FinancesLogger { get; } = new();
+
     public KashNoticesReader Reader() => new(Connections, Client, Protector, Options, Logger);
 
-    public void Connect(Guid userId, bool inBriefing = false, string token = Token)
+    public KashFinancesReader Finances() => new(Connections, Client, Protector, Options, FinancesLogger);
+
+    public void Connect(Guid userId, bool inBriefing = false, string token = Token, bool inAssistant = false)
     {
         var connection = KashConnection.Create(userId, Protector.Protect(token), token[^4..], DateTime.UtcNow);
         connection.IncludeInBriefing(inBriefing);
+        connection.AllowInAssistant(inAssistant);
         Connections.Add(connection);
     }
 
     public void Says(
         KashCargo[]? charges = null, KashSaldo[]? accounts = null, KashPresupuesto[]? budgets = null,
         KashGastado[]? spent = null, KashSubida[]? increases = null)
-        => Client.Result = new KashReadResult.Ok(
+        => Client.Result = new KashReadResult.Ok<KashNotificaciones>(
             new KashNotificaciones(budgets ?? [], spent ?? [], charges ?? [], accounts ?? [], increases ?? []));
 }

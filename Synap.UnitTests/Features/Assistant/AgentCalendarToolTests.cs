@@ -40,7 +40,7 @@ public class AgentCalendarToolTests
             new AddMemoryEntryCommandHandler(new FakeMemoryRepository(), _unitOfWork, context),
             new CreateReminderCommandHandler(_reminders, new NotesView(_notes), _unitOfWork, context));
 
-        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), new RecordingLogger<AssistantAgent>());
+        _agent = new AssistantAgent(_ai, sender, new NotesView(_notes), _calendar, new Journal.FakeJournalRepository(), new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), new RecordingLogger<AssistantAgent>());
     }
 
     private Task<AgentOutcome> AskAsync(string question = "¿qué tengo mañana?")

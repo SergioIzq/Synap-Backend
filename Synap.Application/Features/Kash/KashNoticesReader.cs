@@ -8,28 +8,18 @@ namespace Synap.Application.Features.Kash;
 /// <summary>
 /// Los avisos de Kash de un usuario para su día local, leídos al momento y sin guardarlos
 /// (conexion-y-avisos-kash design.md D1 y D6). Es el único sitio que filtra lo que Kash deja al
-/// cliente, y el que marca la conexión cuando Kash rechaza el token.
+/// cliente.
 /// </summary>
-public sealed class KashNoticesReader
+public sealed class KashNoticesReader : KashReader
 {
-    private readonly IKashConnectionRepository _connections;
-    private readonly IKashClient _client;
-    private readonly ISecretProtector _protector;
-    private readonly KashOptions _options;
-    private readonly ILogger<KashNoticesReader> _logger;
-
     public KashNoticesReader(
         IKashConnectionRepository connections,
         IKashClient client,
         ISecretProtector protector,
         IOptions<KashOptions> options,
         ILogger<KashNoticesReader> logger)
+        : base(connections, client, protector, options, logger)
     {
-        _connections = connections;
-        _client = client;
-        _protector = protector;
-        _options = options.Value;
-        _logger = logger;
     }
 
     /// <param name="forBriefing">
@@ -38,43 +28,21 @@ public sealed class KashNoticesReader
     public async Task<KashMoney> ReadAsync(
         Guid userId, DateTime nowUtc, string? timezone, bool forBriefing = false, CancellationToken cancellationToken = default)
     {
-        if (!_options.IsConfigured
-            || await _connections.FindAsync(userId, cancellationToken) is not { } connection
-            || (forBriefing && !connection.InBriefing))
+        if (await FindAsync(userId, cancellationToken) is not { } connection || (forBriefing && !connection.InBriefing))
         {
             return new KashMoney.NotConnected();
         }
 
-        // Ilegible si se cambió la clave maestra: solo se arregla volviendo a conectar.
         var localNow = UserClock.ToLocal(nowUtc, timezone);
-        var read = _protector.TryUnprotect(connection.TokenEncrypted, out var token)
-            ? await _client.ReadNoticesAsync(token, DateOnly.FromDateTime(localNow), cancellationToken)
-            : new KashReadResult.TokenRejected();
+        var read = await ReadAsync(
+            connection, nowUtc, token => Client.ReadNoticesAsync(token, DateOnly.FromDateTime(localNow), cancellationToken), cancellationToken);
 
-        switch (read)
+        return read switch
         {
-            case KashReadResult.Ok(var data):
-                if (connection.NeedsReconnectSince is not null)
-                {
-                    await _connections.SetNeedsReconnectAsync(userId, connection.TokenEncrypted, null, cancellationToken);
-                }
-
-                return new KashMoney.Ok(Filter(data, localNow, timezone));
-
-            case KashReadResult.TokenRejected:
-                if (connection.NeedsReconnectSince is null)
-                {
-                    _logger.LogWarning("Kash rechaza el token de {UserId}: hay que reconectar", userId);
-                    await _connections.SetNeedsReconnectAsync(userId, connection.TokenEncrypted, nowUtc, cancellationToken);
-                }
-
-                return new KashMoney.NeedsReconnect();
-
-            default:
-                _logger.LogWarning(
-                    "No se pudo leer Kash para {UserId}: {Cause}", userId, ((KashReadResult.Unavailable)read).Cause);
-                return new KashMoney.Unavailable();
-        }
+            KashReadResult.Ok<KashNotificaciones>(var data) => new KashMoney.Ok(Filter(data, localNow, timezone)),
+            KashReadResult.TokenRejected => new KashMoney.NeedsReconnect(),
+            _ => new KashMoney.Unavailable(),
+        };
     }
 
     private static KashNotices Filter(KashNotificaciones data, DateTime localNow, string? timezone)

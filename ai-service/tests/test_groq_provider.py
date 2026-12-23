@@ -354,6 +354,15 @@ def test_tasks_and_the_day_plan_are_named_too(reason):
     assert "Planificar page" in text
 
 
+@pytest.mark.parametrize("reason", ["scope", "model"])
+def test_finances_are_named_too(reason):
+    """finanzas-en-asistente 2.5 - sin la herramienta, el modelo no puede decir nada del dinero del usuario."""
+    text = ACTIONS_UNAVAILABLE_INSTRUCTIONS[reason]
+
+    assert "can't see their finances in Kash" in text
+    assert "Settings > Kash" in text
+
+
 # --- optimizar-asistente 1.4: consumo, límites y espera que comunica Groq ---
 
 LIMIT_HEADERS = {

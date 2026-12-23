@@ -21,7 +21,7 @@ public class AgentJournalToolTests
 
     public AgentJournalToolTests()
         => _agent = new AssistantAgent(
-            _ai, new DispatchingSender(null!, null!, null!), new NotesView(new FakeNoteRepository()), new Briefing.FakeCalendarReader(), _journal, new FakeAreaNodes(), new FakePendingTasks(), new RecordingLogger<AssistantAgent>());
+            _ai, new DispatchingSender(null!, null!, null!), new NotesView(new FakeNoteRepository()), new Briefing.FakeCalendarReader(), _journal, new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), new RecordingLogger<AssistantAgent>());
 
     private async Task<(AgentOutcome Outcome, JsonNode Result)> ReadAsync(object arguments)
     {

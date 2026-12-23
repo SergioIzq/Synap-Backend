@@ -27,10 +27,11 @@ public sealed record KashSettingsResponse(bool Available, KashConnectionStatus? 
         connection is null || !options.IsConfigured
             ? null
             : new KashConnectionStatus(
-                connection.TokenLast4, connection.ConnectedAt, connection.NeedsReconnectSince is not null, connection.InBriefing));
+                connection.TokenLast4, connection.ConnectedAt, connection.NeedsReconnectSince is not null,
+                connection.InBriefing, connection.InAssistant));
 }
 
-public sealed record KashConnectionStatus(string TokenLast4, DateTime ConnectedAt, bool NeedsReconnect, bool InBriefing);
+public sealed record KashConnectionStatus(string TokenLast4, DateTime ConnectedAt, bool NeedsReconnect, bool InBriefing, bool InAssistant);
 
 /// <summary>
 /// Conecta Kash tras comprobar el token con una lectura real. Si algo falla, la conexión anterior
@@ -141,6 +142,39 @@ public sealed class SetKashBriefingCommandHandler : ICommandHandler<SetKashBrief
         }
 
         connection.IncludeInBriefing(request.Include);
+        _connections.Update(connection);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result.Success(KashSettingsResponse.From(_options, connection));
+    }
+}
+
+/// <summary>Permite o retira que el asistente lea las finanzas: lo que lea se envía a Groq.</summary>
+public sealed record SetKashAssistantCommand(bool Allow) : ICommand<KashSettingsResponse>;
+
+public sealed class SetKashAssistantCommandHandler : ICommandHandler<SetKashAssistantCommand, KashSettingsResponse>
+{
+    private readonly IKashConnectionRepository _connections;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserContext _userContext;
+    private readonly KashOptions _options;
+
+    public SetKashAssistantCommandHandler(
+        IKashConnectionRepository connections, IUnitOfWork unitOfWork, IUserContext userContext, IOptions<KashOptions> options)
+    {
+        _connections = connections;
+        _unitOfWork = unitOfWork;
+        _userContext = userContext;
+        _options = options.Value;
+    }
+
+    public async Task<Result<KashSettingsResponse>> Handle(SetKashAssistantCommand request, CancellationToken cancellationToken)
+    {
+        if (await _connections.GetByIdAsync(_userContext.RequireUserId(), cancellationToken) is not { } connection)
+        {
+            return Result.Failure<KashSettingsResponse>(KashErrors.NotConnected);
+        }
+
+        connection.AllowInAssistant(request.Allow);
         _connections.Update(connection);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success(KashSettingsResponse.From(_options, connection));

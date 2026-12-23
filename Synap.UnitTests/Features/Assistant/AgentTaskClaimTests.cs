@@ -60,7 +60,7 @@ public class AgentTaskClaimTests
         var ai = new FakeAiServiceClient();
         var agent = new AssistantAgent(
             ai, new TaskSender(new FakeAreaNodes()), new NotesView(new FakeNoteRepository()), new Briefing.FakeCalendarReader(), new Journal.FakeJournalRepository(),
-            new FakeAreaNodes(), new FakePendingTasks(), new RecordingLogger<AssistantAgent>());
+            new FakeAreaNodes(), new FakePendingTasks(), new Kash.KashWorld().Finances(), new RecordingLogger<AssistantAgent>());
         ai.Steps.Enqueue(new AgentStepResult(AgentStepStatus.Ok, null, [new AgentToolCall("c1", AgentTools.ListTasks, JsonSerializer.SerializeToElement(new { }))]));
         ai.Steps.Enqueue(new AgentStepResult(AgentStepStatus.Ok, "He creado la tarea.", []));
         ai.Steps.Enqueue(new AgentStepResult(AgentStepStatus.Ok, "YES", []));

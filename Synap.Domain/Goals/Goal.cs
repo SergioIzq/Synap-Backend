@@ -44,6 +44,12 @@ public sealed class Goal : AbsEntity<GoalId>
     public static readonly Error TooManyTasks = Error.Validation($"Un objetivo puede tener como mucho {MaxTasks} tareas vinculadas.");
     public static readonly Error InvalidTasks = Error.Validation("Solo puedes vincular tareas de este elemento o de los que contiene.");
 
+    public static readonly Error LinkedToKash = Error.Validation("Los valores de este objetivo vienen de Kash. Cámbialos allí o desvincúlalo.");
+    public static readonly Error AchievedNotLinkable = Error.Validation("Este objetivo ya está conseguido. Reábrelo para vincularlo a Kash.");
+    public static readonly Error InvalidKashValues = Error.Validation("Los importes de ese ahorro no sirven para un objetivo: la meta no puede ser 0 y tienen que ser menores de 1.000.000.000.");
+
+    private const string KashUnit = "€";
+
     private readonly List<GoalTask> _tasks = [];
 
     private Goal() : base(GoalId.Create(Guid.NewGuid()).Value)
@@ -74,6 +80,13 @@ public sealed class Goal : AbsEntity<GoalId>
     /// <summary>Cuándo lo dio el usuario por conseguido; el progreso nunca lo cambia solo.</summary>
     public DateTime? AchievedAt { get; private set; }
 
+    /// <summary>
+    /// El ahorro de Kash del que vienen los valores; null si no está vinculado. Los valores de arriba
+    /// son la última copia, leída en <see cref="KashSyncedAt"/> (objetivos-con-ahorro-kash design.md D1 y D2).
+    /// </summary>
+    public Guid? KashGoalId { get; private set; }
+    public DateTime? KashSyncedAt { get; private set; }
+
     public IReadOnlyList<GoalTask> Tasks => _tasks;
 
     /// <summary>
@@ -102,7 +115,8 @@ public sealed class Goal : AbsEntity<GoalId>
 
     /// <summary>
     /// Todos los campos editables a la vez. En un objetivo por valor, sin inicial es 0 y el actual no
-    /// cambia; en uno por tareas, los valores y la unidad no aplican y se descartan.
+    /// cambia; en uno por tareas, los valores y la unidad no aplican y se descartan. Vinculado a Kash,
+    /// los valores y la unidad pueden faltar o venir igual, pero no cambiar.
     /// </summary>
     public Result Edit(string? title, string? description, DateOnly? targetDate, decimal? startValue, decimal? targetValue, string? unit)
     {
@@ -113,7 +127,16 @@ public sealed class Goal : AbsEntity<GoalId>
         var cleanDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         if (cleanDescription is { Length: > MaxDescriptionLength }) return Result.Failure(DescriptionTooLong);
 
-        if (Measure == GoalMeasure.Value)
+        if (KashGoalId is not null)
+        {
+            if ((startValue ?? StartValue) != StartValue
+                || (targetValue ?? TargetValue) != TargetValue
+                || (string.IsNullOrWhiteSpace(unit) ? Unit : unit.Trim()) != Unit)
+            {
+                return Result.Failure(LinkedToKash);
+            }
+        }
+        else if (Measure == GoalMeasure.Value)
         {
             var start = startValue ?? 0m;
             if (targetValue is not { } target) return Result.Failure(MissingTarget);
@@ -137,11 +160,35 @@ public sealed class Goal : AbsEntity<GoalId>
     public Result SetValue(decimal? value)
     {
         if (Measure != GoalMeasure.Value) return Result.Failure(NotByValue);
+        if (KashGoalId is not null) return Result.Failure(LinkedToKash);
         if (value is not { } current) return Result.Failure(MissingValue);
         if (!IsValidValue(current)) return Result.Failure(InvalidValue);
 
         CurrentValue = current;
         return Result.Success();
+    }
+
+    /// <summary>Desde aquí los valores los pone Kash: de 0 a <paramref name="target"/>, en euros.</summary>
+    public Result LinkKash(Guid kashGoalId, decimal saved, decimal target, DateTime nowUtc)
+    {
+        if (Measure != GoalMeasure.Value) return Result.Failure(NotByValue);
+        if (AchievedAt is not null) return Result.Failure(AchievedNotLinkable);
+        if (!IsValidValue(saved) || !IsValidValue(target) || target == 0m) return Result.Failure(InvalidKashValues);
+
+        KashGoalId = kashGoalId;
+        StartValue = 0m;
+        CurrentValue = saved;
+        TargetValue = target;
+        Unit = KashUnit;
+        KashSyncedAt = nowUtc;
+        return Result.Success();
+    }
+
+    /// <summary>Queda como uno por valor normal, con sus últimos valores. Sin vínculo, no hace nada.</summary>
+    public void UnlinkKash()
+    {
+        KashGoalId = null;
+        KashSyncedAt = null;
     }
 
     /// <summary>

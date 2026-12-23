@@ -203,4 +203,21 @@ public class KashClientTests
             Assert.True(failure is NpgsqlException || failure.InnerException is NpgsqlException, failure.ToString());
         }
     }
+
+    [Fact]
+    public async Task Goals_are_read_from_their_own_address()
+    {
+        var id = Guid.NewGuid();
+        var handler = FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK,
+            $$"""{"value":[{"id":"{{id}}","nombre":"Japón","importeObjetivo":3000.00,"importeAhorrado":750.5,"fechaLimite":"2027-04-01T00:00:00","fechaCreacion":"2026-12-01T10:00:00","cuentaId":null}]}""");
+
+        var goals = Assert.IsType<KashReadResult.Ok<IReadOnlyList<KashAhorro>>>(await Client(handler).ReadGoalsAsync(Token)).Data;
+
+        Assert.Equal(new KashAhorro(id, 3000m, 750.5m, "Japón", new DateTime(2027, 4, 1)), Assert.Single(goals));
+        Assert.EndsWith("/api/objetivos", handler.LastRequest!.RequestUri!.AbsolutePath);
+
+        // Sin id no se puede saber cuál es: mejor no disponible que uno a ceros.
+        Assert.IsType<KashReadResult.Unavailable>(await Client(
+            FakeHttpMessageHandler.ReturningJson(HttpStatusCode.OK, """{"value":[{"nombre":"Japón","importeObjetivo":1,"importeAhorrado":1}]}""")).ReadGoalsAsync(Token));
+    }
 }

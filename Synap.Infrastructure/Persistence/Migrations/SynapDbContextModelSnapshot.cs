@@ -467,6 +467,14 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("KashGoalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("kash_goal_id");
+
+                    b.Property<DateTime?>("KashSyncedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("kash_synced_at");
+
                     b.Property<string>("Measure")
                         .IsRequired()
                         .HasMaxLength(10)

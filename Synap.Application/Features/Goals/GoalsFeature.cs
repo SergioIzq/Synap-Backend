@@ -2,6 +2,7 @@ using SergioIzq.Application.Kernel.Interfaces;
 using SergioIzq.Application.Kernel.Messaging;
 using SergioIzq.Domain.Kernel.Abstractions.Results;
 using SergioIzq.Domain.Kernel.Interfaces;
+using Synap.Application.Features.Kash;
 using Synap.Application.Features.Tasks;
 using Synap.Domain;
 using Synap.Shared.Application;
@@ -26,7 +27,9 @@ public sealed record GoalDto(
     int TasksDone,
     int TasksTotal,
     IReadOnlyList<GoalTaskDto> Tasks,
-    DateTime? AchievedAt)
+    DateTime? AchievedAt,
+    Guid? KashGoalId,
+    DateTime? KashSyncedAt)
 {
     public static GoalDto From(Goal goal, IReadOnlyDictionary<Guid, GoalTaskInfo> tasksById)
     {
@@ -53,13 +56,19 @@ public sealed record GoalDto(
             done,
             tasks.Count,
             [.. tasks.Select(t => new GoalTaskDto(t.Id, t.Title, WorkTaskWire.ToWire(t.Status), t.AreaId, t.AreaName))],
-            goal.AchievedAt is { } achieved ? DateTime.SpecifyKind(achieved, DateTimeKind.Utc) : null);
+            Utc(goal.AchievedAt),
+            goal.KashGoalId,
+            Utc(goal.KashSyncedAt));
     }
+
+    private static DateTime? Utc(DateTime? value) => value is { } date ? DateTime.SpecifyKind(date, DateTimeKind.Utc) : null;
 }
 
 /// <summary>
 /// Los campos editables. <see cref="TaskIds"/> es el conjunto entero de tareas vinculadas; null no lo
-/// cambia. Así el objetivo y sus tareas se guardan juntos o no se guarda nada.
+/// cambia. Así el objetivo y sus tareas se guardan juntos o no se guarda nada. Con
+/// <see cref="KashGoalId"/> queda vinculado a ese ahorro, y el inicial, la meta y la unidad se
+/// ignoran porque los pone Kash; null no cambia el vínculo.
 /// </summary>
 public sealed record GoalInput(
     string? Title,
@@ -68,7 +77,8 @@ public sealed record GoalInput(
     decimal? StartValue = null,
     decimal? TargetValue = null,
     string? Unit = null,
-    IReadOnlyList<Guid>? TaskIds = null);
+    IReadOnlyList<Guid>? TaskIds = null,
+    Guid? KashGoalId = null);
 
 // ---- Consulta (specs/objetivos «Consultar los objetivos de un elemento») ----
 
@@ -123,6 +133,9 @@ public sealed record SetGoalValueCommand(Guid GoalId, decimal? Value) : ICommand
 /// <summary>Conseguido (<paramref name="Achieved"/> true) o reabierto; idempotente.</summary>
 public sealed record SetGoalAchievedCommand(Guid GoalId, bool Achieved) : ICommand;
 
+/// <summary>Deja de seguir su ahorro de Kash y conserva los últimos valores; idempotente.</summary>
+public sealed record UnlinkKashGoalCommand(Guid GoalId) : ICommand;
+
 /// <summary>Sus tareas se conservan.</summary>
 public sealed record DeleteGoalCommand(Guid GoalId) : ICommand;
 
@@ -131,17 +144,21 @@ public sealed class GoalCommandHandlers :
     ICommandHandler<UpdateGoalCommand>,
     ICommandHandler<SetGoalValueCommand>,
     ICommandHandler<SetGoalAchievedCommand>,
+    ICommandHandler<UnlinkKashGoalCommand>,
     ICommandHandler<DeleteGoalCommand>
 {
     private readonly IGoalRepository _goals;
     private readonly IAreaReadRepository _areas;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserContext _userContext;
+    private readonly KashGoalsReader _kash;
 
-    public GoalCommandHandlers(IGoalRepository goals, IAreaReadRepository areas, IUnitOfWork unitOfWork, IUserContext userContext)
+    public GoalCommandHandlers(
+        IGoalRepository goals, IAreaReadRepository areas, KashGoalsReader kash, IUnitOfWork unitOfWork, IUserContext userContext)
     {
         _goals = goals;
         _areas = areas;
+        _kash = kash;
         _unitOfWork = unitOfWork;
         _userContext = userContext;
     }
@@ -157,12 +174,18 @@ public sealed class GoalCommandHandlers :
             return Result.Failure<Guid>(Goal.TooMany);
         }
 
-        var input = request.Input;
+        // Desde Kash, los valores son provisionales: LinkKashAsync pone los del ahorro antes de guardar.
+        var input = request.Input.KashGoalId is null
+            ? request.Input
+            : request.Input with { StartValue = 0m, TargetValue = 1m, Unit = null };
         var created = Goal.Create(
             area.Value, request.Measure, input.Title, input.Description, input.TargetDate, input.StartValue, input.TargetValue, input.Unit);
         if (created.IsFailure) return Result.Failure<Guid>(created.Error);
 
         var goal = created.Value;
+        var fromKash = await LinkKashAsync(goal, input.KashGoalId, userId, cancellationToken);
+        if (fromKash.IsFailure) return Result.Failure<Guid>(fromKash.Error);
+
         var linked = await SetTasksAsync(goal, input.TaskIds, userId, cancellationToken);
         if (linked.IsFailure) return Result.Failure<Guid>(linked.Error);
 
@@ -174,9 +197,15 @@ public sealed class GoalCommandHandlers :
     public Task<Result> Handle(UpdateGoalCommand request, CancellationToken cancellationToken)
         => ChangeAsync(request.GoalId, async (goal, userId) =>
         {
-            var input = request.Input;
+            // Al vincular, los valores los pone Kash: de la edición solo cuentan los demás campos.
+            var input = request.Input.KashGoalId is null
+                ? request.Input
+                : request.Input with { StartValue = goal.StartValue, TargetValue = goal.TargetValue, Unit = goal.Unit };
             var edited = goal.Edit(input.Title, input.Description, input.TargetDate, input.StartValue, input.TargetValue, input.Unit);
-            return edited.IsFailure ? edited : await SetTasksAsync(goal, input.TaskIds, userId, cancellationToken);
+            if (edited.IsFailure) return edited;
+
+            var fromKash = await LinkKashAsync(goal, input.KashGoalId, userId, cancellationToken);
+            return fromKash.IsFailure ? fromKash : await SetTasksAsync(goal, input.TaskIds, userId, cancellationToken);
         }, cancellationToken);
 
     public Task<Result> Handle(SetGoalValueCommand request, CancellationToken cancellationToken)
@@ -190,12 +219,31 @@ public sealed class GoalCommandHandlers :
             return Task.FromResult(Result.Success());
         }, cancellationToken);
 
+    public Task<Result> Handle(UnlinkKashGoalCommand request, CancellationToken cancellationToken)
+        => ChangeAsync(request.GoalId, (goal, _) =>
+        {
+            goal.UnlinkKash();
+            return Task.FromResult(Result.Success());
+        }, cancellationToken);
+
     public Task<Result> Handle(DeleteGoalCommand request, CancellationToken cancellationToken)
         => ChangeAsync(request.GoalId, (goal, _) =>
         {
             _goals.Delete(goal);
             return Task.FromResult(Result.Success());
         }, cancellationToken);
+
+    private async Task<Result> LinkKashAsync(Goal goal, Guid? kashGoalId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (kashGoalId is not { } id) return Result.Success();
+        // Antes de llamar a Kash para nada.
+        if (goal.Measure != GoalMeasure.Value) return Result.Failure(Goal.NotByValue);
+
+        var found = await _kash.FindGoalAsync(userId, id, cancellationToken);
+        return found.IsFailure
+            ? Result.Failure(found.Error)
+            : goal.LinkKash(id, found.Value.ImporteAhorrado, found.Value.ImporteObjetivo, DateTime.UtcNow);
+    }
 
     /// <summary>
     /// Solo se comprueban las tareas que se añaden: una ya vinculada que se movió a otro sitio sigue

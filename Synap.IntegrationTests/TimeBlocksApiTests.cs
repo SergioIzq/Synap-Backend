@@ -95,6 +95,29 @@ public class TimeBlocksApiTests
     private static async Task<int> CountAsync(Setup setup)
         => (await (await setup.Client.GetAsync($"/api/tasks/{setup.TaskId}/blocks")).ReadJsonAsync()).GetProperty("value").GetArrayLength();
 
+    /// <summary>planificar-al-crear-tarea 1.3: el hueco respeta lo propio, salvo el bloque que se mueve, y no ve lo ajeno.</summary>
+    [Fact]
+    public async Task The_first_slot_skips_own_events_and_ignores_foreign_ones()
+    {
+        var setup = await SignedInWithTaskAsync();
+        var other = await SignedInWithTaskAsync();
+        var reserved = await setup.Client.PostAsJsonAsync($"/api/tasks/{setup.TaskId}/blocks", Reservation(setup, Guid.NewGuid()));
+        reserved.EnsureSuccessStatusCode();
+        var eventId = (await reserved.ReadJsonAsync()).GetProperty("value").GetProperty("eventId").GetGuid();
+
+        async Task<DateTime> StartAsync(HttpClient client, string more = "")
+        {
+            var response = await client.GetAsync(
+                $"/api/plan/slot?minutes=60&from=09:00&to=19:00&weekends=true&timezone=UTC&after={Uri.EscapeDataString(Ten.ToString("O"))}{more}");
+            response.EnsureSuccessStatusCode();
+            return (await response.ReadJsonAsync()).GetProperty("value").GetProperty("slot").GetProperty("startUtc").GetDateTime().ToUniversalTime();
+        }
+
+        Assert.Equal(Ten.AddHours(1), await StartAsync(setup.Client));
+        Assert.Equal(Ten, await StartAsync(setup.Client, $"&ignoreEventId={eventId}"));
+        Assert.Equal(Ten, await StartAsync(other.Client));
+    }
+
     [Fact]
     public async Task A_block_is_reserved_once_moved_and_removed()
     {

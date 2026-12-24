@@ -280,7 +280,7 @@ public sealed partial class AssistantAgent
         if (plan.Items.Count == 0 && plan.Unplaced.Total == 0)
         {
             say.Add(plan.AlreadyReserved > 0
-                ? "No queda ninguna tarea por planificar: las de ese día ya tienen tiempo reservado. Díselo."
+                ? "No queda ninguna tarea por planificar: las que tocan ya tienen tiempo reservado, ese día u otro antes de vencer. Díselo."
                 : "No hay tareas que planificar para ese día: díselo, sin inventar ninguna.");
         }
         else

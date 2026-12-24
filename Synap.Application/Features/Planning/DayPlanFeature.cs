@@ -30,7 +30,7 @@ public sealed record PlanUnplacedDto(TodayTaskDto Task, int Minutes, bool Durati
 
 /// <summary>
 /// <paramref name="AlreadyReserved"/> cuenta las tareas que se quedan fuera por tener ya un bloque sin
-/// terminar ese día. <paramref name="Calendar"/> es null sin calendario conectado.
+/// terminar, ese día o cualquier otro antes de vencer. <paramref name="Calendar"/> es null sin calendario conectado.
 /// </summary>
 public sealed record DayPlanView(
     DateOnly Date,
@@ -70,7 +70,7 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
         if (user is null) return Result.Failure<DayPlanView>(Error.NotFound("Usuario no encontrado."));
 
         var nowUtc = DateTime.UtcNow;
-        var timezone = request.Timezone is { } sent && TimeZoneInfo.TryFindSystemTimeZoneById(sent, out _) ? sent : user.Timezone;
+        var timezone = PlanClock.Timezone(request.Timezone, user.Timezone);
         if (Check(request, nowUtc, timezone) is { } error) return Result.Failure<DayPlanView>(error);
 
         // Un ámbito ajeno, archivado o que no es raíz es uno que no existe.
@@ -88,26 +88,43 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
             userId, At(day, TimeOnly.MinValue, timezone), At(day.AddDays(1), TimeOnly.MinValue, timezone),
             GetDayPlanQuery.MaxEvents, areaId: null, cancellationToken);
 
-        return Result.Success(Build(request, nowUtc, timezone, candidates, read));
+        // Los bloques de otros días, hasta lo más tarde que puede vencer una candidata
+        // (planificar-al-crear-tarea design.md D7). Solo dicen qué tareas ya tienen su rato.
+        var upcoming = candidates.Any(c => c.Task.DueDate >= GetTodayQueryHandler.LocalDate(nowUtc, timezone))
+            && await _calendar.ListEventsAsync(
+                userId, nowUtc, At(day.AddDays(DayPlanner.DaysAhead + 1), TimeOnly.MinValue, timezone),
+                GetDayPlanQuery.MaxEvents, areaId: null, cancellationToken) is CalendarReadResult.Ok(var later, _)
+                ? later
+                : [];
+
+        return Result.Success(Build(request, nowUtc, timezone, candidates, read, upcoming));
     }
 
     internal static Error? Check(GetDayPlanQuery request, DateTime nowUtc, string? timezone)
     {
-        if (request.Date is not { } day || request.From is not { } from || request.To is not { } to) return MissingData;
-        if (to <= from) return BadHours;
-        if (request.BreakFrom is not null || request.BreakTo is not null)
-        {
-            if (request.BreakFrom is not { } breakFrom || request.BreakTo is not { } breakTo) return BadBreak;
-            if (breakTo <= breakFrom || breakFrom < from || breakTo > to) return BadBreak;
-        }
+        if (request.Date is not { } day) return MissingData;
+        if (CheckHours(request.From, request.To, request.BreakFrom, request.BreakTo) is { } error) return error;
 
         var today = GetTodayQueryHandler.LocalDate(nowUtc, timezone);
         return day == today || day == today.AddDays(1) ? null : BadDay;
     }
 
-    /// <summary>El plan con datos ya leídos y comprobados: los mismos datos dan siempre el mismo plan.</summary>
+    /// <summary>Por qué no vale un horario con su pausa, o null.</summary>
+    internal static Error? CheckHours(TimeOnly? from, TimeOnly? to, TimeOnly? breakFrom, TimeOnly? breakTo)
+    {
+        if (from is null || to is null) return MissingData;
+        if (to <= from) return BadHours;
+        if (breakFrom is null && breakTo is null) return null;
+        return breakFrom is null || breakTo is null || breakTo <= breakFrom || breakFrom < from || breakTo > to ? BadBreak : null;
+    }
+
+    /// <summary>
+    /// El plan con datos ya leídos y comprobados: los mismos datos dan siempre el mismo plan.
+    /// <paramref name="upcoming"/> son los eventos de otros días, que no se devuelven.
+    /// </summary>
     internal static DayPlanView Build(
-        GetDayPlanQuery request, DateTime nowUtc, string? timezone, IReadOnlyList<PlanCandidate> candidates, CalendarReadResult read)
+        GetDayPlanQuery request, DateTime nowUtc, string? timezone, IReadOnlyList<PlanCandidate> candidates, CalendarReadResult read,
+        IReadOnlyList<CalendarEvent>? upcoming = null)
     {
         var day = request.Date!.Value;
         var (events, calendar) = read is CalendarReadResult.Ok(var all, var state)
@@ -115,13 +132,9 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
             : ([], null);
 
         var reserved = events.Where(e => e.Block is not null && e.EndUtc > nowUtc).Select(e => e.Block!.TaskId).ToHashSet();
-        var pending = candidates.Where(c => !reserved.Contains(c.Task.Id)).ToList();
-
-        var busy = events.Where(e => !e.IsAllDay).Select(e => new BusyTime(e.StartUtc, e.EndUtc)).ToList();
-        if (request is { BreakFrom: { } breakFrom, BreakTo: { } breakTo })
-        {
-            busy.Add(new BusyTime(At(day, breakFrom, timezone), At(day, breakTo, timezone)));
-        }
+        var blocks = (upcoming ?? []).Where(e => e.Block is not null && e.EndUtc > nowUtc).ToLookup(e => e.Block!.TaskId, e => e.EndUtc);
+        var pending = candidates.Where(c => !reserved.Contains(c.Task.Id) && !HasTimeBeforeDue(c.Task)).ToList();
+        var busy = PlanClock.Busy(day, request.BreakFrom, request.BreakTo, timezone, events);
 
         var fromUtc = At(day, request.From!.Value, timezone);
         var starts = DayPlanner.Place(
@@ -148,9 +161,13 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
             candidates.Count - pending.Count,
             [.. events.OrderBy(e => e.IsAllDay ? 0 : 1).ThenBy(e => e.StartUtc).Select(TodayEventDto.From)],
             calendar);
+
+        // Un rato que acaba después de vencer no evita que la tarea sea urgente.
+        bool HasTimeBeforeDue(TaskSummary task)
+            => task.DueDate is { } due && blocks[task.Id].Any(end => end <= At(due.AddDays(1), TimeOnly.MinValue, timezone));
     }
 
     private static int Minutes(PlanCandidate candidate) => candidate.Task.EstimatedMinutes ?? DayPlanner.AssumedMinutes;
 
-    private static DateTime At(DateOnly day, TimeOnly time, string? timezone) => UserClock.ToUtc(day.ToDateTime(time), timezone);
+    private static DateTime At(DateOnly day, TimeOnly time, string? timezone) => PlanClock.At(day, time, timezone);
 }

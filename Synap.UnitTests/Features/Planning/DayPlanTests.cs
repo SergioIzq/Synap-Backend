@@ -79,6 +79,43 @@ public class DayPlanTests
         Assert.Equal(0, plan.AlreadyReserved);
     }
 
+    /// <summary>planificar-al-crear-tarea 1.4: la tarea vence el lunes 14 y se planifica ese día o el anterior.</summary>
+    [Theory]
+    [InlineData(14, 16, 17, true)]
+    [InlineData(14, 23, 24, true)]
+    [InlineData(16, 10, 11, false)]
+    public void Time_on_another_day_counts_only_before_it_is_due(int day, int from, int to, bool reserved)
+    {
+        var id = Guid.NewGuid();
+        var sunday = Monday14.AddDays(-1);
+        var midnight = Local(0, day: new DateOnly(2026, 12, day));
+        var block = new CalendarEvent("A", midnight.AddHours(from), midnight.AddHours(to), Block: new CalendarEventBlock(Guid.NewGuid(), id));
+
+        var plan = GetDayPlanQueryHandler.Build(Query(date: sunday), Local(8, day: sunday), Madrid, [Task("A", id: id)], Copy(), [block]);
+
+        Assert.Equal(reserved ? 0 : 1, plan.Items.Count);
+        Assert.Equal(reserved ? 1 : 0, plan.AlreadyReserved);
+        Assert.Empty(plan.Events);
+    }
+
+    [Fact]
+    public void An_overdue_or_undated_task_only_counts_the_time_of_the_day()
+    {
+        var overdue = Task("Vencida");
+        var undated = Task("Sin fecha");
+        undated = undated with { Task = undated.Task with { DueDate = null } };
+        var wednesday = Monday14.AddDays(2);
+        var tuesday = Monday14.AddDays(1);
+        CalendarEvent Block(PlanCandidate task) => new(
+            task.Task.Title, Local(10, day: wednesday), Local(11, day: wednesday), Block: new CalendarEventBlock(Guid.NewGuid(), task.Task.Id));
+
+        var plan = GetDayPlanQueryHandler.Build(
+            Query(date: tuesday), Local(8, day: tuesday), Madrid, [overdue, undated], Copy(), [Block(overdue), Block(undated)]);
+
+        Assert.Equal(2, plan.Items.Count);
+        Assert.Equal(0, plan.AlreadyReserved);
+    }
+
     [Fact]
     public void When_the_hours_are_over_everything_is_unplaced()
     {

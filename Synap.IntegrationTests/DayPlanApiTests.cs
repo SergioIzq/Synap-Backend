@@ -165,6 +165,25 @@ public class DayPlanApiTests
         Assert.Equal(UserClock.ToUtc(Tomorrow.ToDateTime(new TimeOnly(9, 0)), Madrid), await StartAsync(stored, "No/Existe"));
     }
 
+    /// <summary>planificar-al-crear-tarea 1.3: `GET /api/plan/slot`.</summary>
+    [Fact]
+    public async Task The_first_slot_comes_back_and_wrong_requests_do_not()
+    {
+        var client = await SignedInAsync();
+        var after = Uri.EscapeDataString(UserClock.ToUtc(Tomorrow.ToDateTime(new TimeOnly(10, 7)), Madrid).ToString("O"));
+        const string hours = "minutes=60&from=09:00&to=19:00&weekends=true";
+
+        var found = await ValueAsync(client, $"/api/plan/slot?{hours}&after={after}&dueDate={Tomorrow.AddDays(-1):yyyy-MM-dd}");
+
+        var slot = found.GetProperty("slot");
+        Assert.Equal(UserClock.ToUtc(Tomorrow.ToDateTime(new TimeOnly(10, 15)), Madrid), slot.GetProperty("startUtc").GetDateTime());
+        Assert.True(slot.GetProperty("afterDueDate").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/plan/slot?minutes=5&from=09:00&to=19:00")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/plan/slot?minutes=60&from=19:00&to=09:00")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().GetAsync($"/api/plan/slot?{hours}")).StatusCode);
+    }
+
     [Fact]
     public async Task Wrong_requests_are_rejected()
     {

@@ -261,6 +261,22 @@ public class AgentTaskToolTests
         Assert.Empty(_sender.Tasks.All);
     }
 
+    /// <summary>planificar-al-crear-tarea 1.5: el rato puede ser de otro día.</summary>
+    [Fact]
+    public async Task With_everything_reserved_it_says_so_without_naming_that_day()
+    {
+        var candidate = _pending.Candidate("Informe", _montrel, 60);
+        _sender.Candidates = [candidate];
+        var start = DateTime.UtcNow.AddHours(1);
+        _sender.Calendar = new CalendarReadResult.Ok(
+            [new CalendarEvent("Informe", start, start.AddHours(1), Block: new CalendarEventBlock(Guid.NewGuid(), candidate.Task.Id))],
+            CalendarCopyState.Fresh(DateTime.UtcNow));
+
+        var (_, results) = await RunAsync(AgentTools.ProposePlan, new { day = "tomorrow" });
+
+        Assert.Contains("ese día u otro antes de vencer", (string)results[0]["say"]!);
+    }
+
     [Fact]
     public async Task The_hours_and_the_ambito_said_are_used()
     {

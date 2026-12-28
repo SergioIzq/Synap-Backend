@@ -136,6 +136,124 @@ public class HabitCommandTests
         Assert.Empty(_habits.Habits);
     }
 
+    // ---- Hora y duración (habitos-con-hora 1.2) ----
+
+    [Fact]
+    public async Task The_hour_is_added_changed_and_removed_keeping_the_checks()
+    {
+        var created = (await Handlers().Handle(
+            new CreateHabitCommand(new HabitInput("Gimnasio", null, null, null, "18:00", 60)), CancellationToken.None)).Value;
+        Assert.Equal(("18:00", 60), (created.StartTime, created.DurationMinutes));
+        await Handlers().Handle(new SetHabitDayCommand(created.Id, Today, true), CancellationToken.None);
+
+        var changed = await Handlers().Handle(
+            new UpdateHabitCommand(created.Id, new HabitInput("Gimnasio", null, null, null, "07:30", 45)), CancellationToken.None);
+        Assert.Equal(("07:30", 45), (changed.Value.StartTime, changed.Value.DurationMinutes));
+
+        var removed = (await Handlers().Handle(
+            new UpdateHabitCommand(created.Id, new HabitInput("Gimnasio", null, null, null)), CancellationToken.None)).Value;
+        Assert.Null(removed.StartTime);
+        Assert.Null(removed.DurationMinutes);
+        Assert.Equal(1, removed.CurrentStreak);
+        Assert.Equal([Today], removed.Checks);
+    }
+
+    [Theory]
+    [InlineData("18:00", null)]
+    [InlineData("25:00", 60)]
+    [InlineData("seis", 60)]
+    public async Task A_wrong_hour_is_rejected(string start, int? minutes)
+    {
+        var input = new HabitInput("Gimnasio", null, null, null, start, minutes);
+
+        Assert.True((await Handlers().Handle(new CreateHabitCommand(input), CancellationToken.None)).IsFailure);
+        Assert.Empty(_habits.Habits);
+    }
+
+    // ---- Apariciones (habitos-con-hora 1.3, specs/habitos «Consultar los hábitos por fechas») ----
+
+    private async Task<IReadOnlyList<HabitOccurrenceDto>> OccurrencesAsync(DateOnly from, DateOnly to)
+        => (await new GetHabitOccurrencesQueryHandler(_habits, new HabitClock(new FakeUserRepository()), new FakeUserContext(UserGuid))
+            .Handle(new GetHabitOccurrencesQuery(from, to), CancellationToken.None)).Value;
+
+    private Habit Stored(DateOnly createdOn, DayOfWeek[]? days = null, Guid? user = null)
+    {
+        var habit = Habit.Create(UserId.CreateFromDatabase(user ?? UserGuid), "Gimnasio", null, "green", days, createdOn, new TimeOnly(18, 0), 60).Value;
+        _habits.Habits.Add(habit);
+        return habit;
+    }
+
+    [Fact]
+    public async Task A_week_returns_its_scheduled_days_and_which_are_done()
+    {
+        var from = Today.AddDays(-6);
+        var habit = Stored(from.AddDays(-30), [from.DayOfWeek, from.AddDays(2).DayOfWeek, from.AddDays(4).DayOfWeek]);
+        habit.Check(from, Today);
+
+        var days = await OccurrencesAsync(from, Today);
+
+        Assert.Equal([(from, true), (from.AddDays(2), false), (from.AddDays(4), false)], days.Select(d => (d.Day, d.Done)));
+        Assert.All(days, d => Assert.Equal((habit.Id.Value, "18:00", 60, true), (d.HabitId, d.StartTime, d.DurationMinutes, d.CanMark)));
+    }
+
+    [Fact]
+    public async Task A_done_day_no_longer_scheduled_is_still_returned_but_cannot_be_marked()
+    {
+        var habit = Stored(Today.AddDays(-3));
+        habit.Check(Today, Today);
+        habit.Edit("Gimnasio", null, null, [Today.AddDays(1).DayOfWeek]);
+
+        var day = Assert.Single(await OccurrencesAsync(Today, Today));
+
+        Assert.True(day.Done);
+        Assert.False(day.CanMark);
+    }
+
+    [Fact]
+    public async Task Nothing_before_creation_and_future_days_cannot_be_marked()
+    {
+        Stored(Today);
+
+        Assert.Empty(await OccurrencesAsync(Today.AddDays(-30), Today.AddDays(-1)));
+        var future = Assert.Single(await OccurrencesAsync(Today.AddDays(7), Today.AddDays(7)));
+        Assert.False(future.Done);
+        Assert.False(future.CanMark);
+    }
+
+    [Fact]
+    public async Task Archived_and_foreign_habits_are_not_returned()
+    {
+        Stored(Today).Archive(DateTime.UtcNow);
+        Stored(Today, user: Guid.NewGuid());
+
+        Assert.Empty(await OccurrencesAsync(Today, Today));
+    }
+
+    [Fact]
+    public async Task The_range_is_62_days_at_most()
+    {
+        var handler = new GetHabitOccurrencesQueryHandler(_habits, new HabitClock(new FakeUserRepository()), new FakeUserContext(UserGuid));
+        async Task<bool> Valid(DateOnly? from, DateOnly? to)
+            => (await handler.Handle(new GetHabitOccurrencesQuery(from, to), CancellationToken.None)).IsSuccess;
+
+        Assert.True(await Valid(Today, Today.AddDays(61)));
+        Assert.False(await Valid(Today, Today.AddDays(62)));
+        Assert.False(await Valid(Today, Today.AddDays(89)));
+        Assert.False(await Valid(Today, Today.AddDays(-1)));
+        Assert.False(await Valid(null, Today));
+    }
+
+    /// <summary>habitos-con-hora 1.4: «Hoy» lleva la hora, si la hay.</summary>
+    [Fact]
+    public void Today_carries_the_hour_of_a_habit()
+    {
+        var timed = Synap.Application.Features.Today.TodayHabitDto.From(Stored(Today), Today);
+        Assert.Equal(("18:00", 60, false), (timed.StartTime, timed.DurationMinutes, timed.DoneToday));
+
+        var untimed = Habit.Create(UserId.CreateFromDatabase(UserGuid), "Leer", null, null, null, Today).Value;
+        Assert.Null(Synap.Application.Features.Today.TodayHabitDto.From(untimed, Today).StartTime);
+    }
+
     [Fact]
     public async Task The_list_separates_active_and_archived_in_creation_order()
     {

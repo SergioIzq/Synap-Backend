@@ -40,7 +40,7 @@ public class FirstSlotTests
         => new(minutes, TimeOnly.Parse(from), TimeOnly.Parse(to));
 
     private static async Task<SlotDto?> FindAsync(GetFirstSlotQuery query, DateTime now, params CalendarEvent[] events)
-        => (await GetFirstSlotQueryHandler.FindAsync(new Copy(events), User, query, now, Madrid, default)).Slot;
+        => (await GetFirstSlotQueryHandler.FindAsync(new Copy(events), User, [], query, now, Madrid, default)).Slot;
 
     [Fact]
     public async Task The_first_day_with_room_wins()
@@ -112,7 +112,7 @@ public class FirstSlotTests
         var free = Monday14.AddDays(21);
         var copy = new Copy(Event(Local(0), Local(0, day: free)));
 
-        var found = await GetFirstSlotQueryHandler.FindAsync(copy, User, Query(), Local(8), Madrid, default);
+        var found = await GetFirstSlotQueryHandler.FindAsync(copy, User, [], Query(), Local(8), Madrid, default);
 
         Assert.Equal(Local(9, day: free), found.Slot!.StartUtc);
         Assert.Equal(4, copy.Reads.Count);
@@ -144,11 +144,55 @@ public class FirstSlotTests
         Assert.Null(await FindAsync(Query(180, "09:00", "11:00"), Local(8)));
     }
 
+    // ---- Hábitos con hora (habitos-con-hora 1.5) ----
+
+    private static Habit Gym(DayOfWeek[]? days = null)
+        => Habit.Create(
+            Synap.Shared.Domain.ValueObjects.Ids.UserId.CreateFromDatabase(User), "Gimnasio", null, null, days, new DateOnly(2026, 1, 1),
+            new TimeOnly(18, 0), 60).Value;
+
+    private static async Task<SlotDto?> FindWithAsync(Habit habit, GetFirstSlotQuery query, DateTime now, params CalendarEvent[] events)
+        => (await GetFirstSlotQueryHandler.FindAsync(new Copy(events), User, [habit], query, now, Madrid, default)).Slot;
+
+    [Theory]
+    [InlineData(14, 19)] // lunes, programado
+    [InlineData(15, 18)] // martes, no
+    public async Task A_timed_habit_is_busy_only_on_its_days(int day, int expected)
+    {
+        var date = new DateOnly(2026, 12, day);
+
+        var slot = await FindWithAsync(Gym([DayOfWeek.Monday]), Query(to: "21:00") with { After = Local(18, day: date) }, Local(8));
+
+        Assert.Equal(Local(expected, day: date), slot!.StartUtc);
+    }
+
+    [Fact]
+    public async Task A_timed_habit_is_busy_in_every_week_searched()
+    {
+        var free = Monday14.AddDays(21);
+
+        var slot = await FindWithAsync(Gym(), Query(from: "18:00", to: "20:00"), Local(8), Event(Local(0), Local(0, day: free)));
+
+        Assert.Equal(Local(19, day: free), slot!.StartUtc);
+    }
+
+    [Theory]
+    [InlineData(2027, 3, 28)]
+    [InlineData(2026, 10, 25)]
+    public async Task A_habit_keeps_its_wall_clock_hour_on_a_clock_change_day(int year, int month, int day)
+    {
+        var date = new DateOnly(year, month, day);
+
+        var slot = await FindWithAsync(Gym(), Query(from: "18:00") with { Weekends = true, To = new TimeOnly(21, 0) }, Local(8, day: date));
+
+        Assert.Equal(Local(19, day: date), slot!.StartUtc);
+    }
+
     [Fact]
     public async Task Without_a_calendar_it_still_finds_and_says_so()
     {
         var found = await GetFirstSlotQueryHandler.FindAsync(
-            new Briefing.FakeCalendarReader(), User, Query(), Local(8), Madrid, default);
+            new Briefing.FakeCalendarReader(), User, [], Query(), Local(8), Madrid, default);
 
         Assert.Equal(Local(9), found.Slot!.StartUtc);
         Assert.Null(found.Calendar);

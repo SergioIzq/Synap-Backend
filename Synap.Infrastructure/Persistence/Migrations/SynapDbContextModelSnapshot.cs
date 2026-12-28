@@ -537,6 +537,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("days_of_week");
 
+                    b.Property<int?>("DurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_minutes");
+
                     b.Property<DateTime>("FechaCreacion")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp without time zone")
@@ -552,6 +556,10 @@ namespace Synap.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
+
+                    b.Property<TimeOnly?>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")

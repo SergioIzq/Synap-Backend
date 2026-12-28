@@ -28,6 +28,9 @@ public sealed record PlanItemDto(TodayTaskDto Task, DateTime StartUtc, DateTime 
 /// <summary>Una candidata que no cabe entera en ningún hueco.</summary>
 public sealed record PlanUnplacedDto(TodayTaskDto Task, int Minutes, bool DurationAssumed);
 
+/// <summary>Un hábito con hora que ocupa tiempo ese día.</summary>
+public sealed record PlanHabitDto(Guid Id, string Name, string? Icon, string? Color, DateTime StartUtc, DateTime EndUtc);
+
 /// <summary>
 /// <paramref name="AlreadyReserved"/> cuenta las tareas que se quedan fuera por tener ya un bloque sin
 /// terminar, ese día o cualquier otro antes de vencer. <paramref name="Calendar"/> es null sin calendario conectado.
@@ -38,7 +41,8 @@ public sealed record DayPlanView(
     TodaySection<PlanUnplacedDto> Unplaced,
     int AlreadyReserved,
     IReadOnlyList<TodayEventDto> Events,
-    TodayCalendarState? Calendar);
+    TodayCalendarState? Calendar,
+    IReadOnlyList<PlanHabitDto> Habits);
 
 public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayPlanView>
 {
@@ -52,15 +56,18 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
     private readonly IAreaReadRepository _areas;
     private readonly IWorkTaskReadRepository _tasks;
     private readonly ICalendarReader _calendar;
+    private readonly IHabitWriteRepository _habits;
 
     public GetDayPlanQueryHandler(
-        IUserContext userContext, IUserWriteRepository users, IAreaReadRepository areas, IWorkTaskReadRepository tasks, ICalendarReader calendar)
+        IUserContext userContext, IUserWriteRepository users, IAreaReadRepository areas, IWorkTaskReadRepository tasks, ICalendarReader calendar,
+        IHabitWriteRepository habits)
     {
         _userContext = userContext;
         _users = users;
         _areas = areas;
         _tasks = tasks;
         _calendar = calendar;
+        _habits = habits;
     }
 
     public async Task<Result<DayPlanView>> Handle(GetDayPlanQuery request, CancellationToken cancellationToken)
@@ -97,7 +104,10 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
                 ? later
                 : [];
 
-        return Result.Success(Build(request, nowUtc, timezone, candidates, read, upcoming));
+        // Los hábitos ocupan tiempo aunque se planifique un solo ámbito, como los eventos.
+        var habits = await _habits.ListByUserAsync(userId, archived: false, cancellationToken);
+
+        return Result.Success(Build(request, nowUtc, timezone, candidates, read, upcoming, habits));
     }
 
     internal static Error? Check(GetDayPlanQuery request, DateTime nowUtc, string? timezone)
@@ -124,7 +134,7 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
     /// </summary>
     internal static DayPlanView Build(
         GetDayPlanQuery request, DateTime nowUtc, string? timezone, IReadOnlyList<PlanCandidate> candidates, CalendarReadResult read,
-        IReadOnlyList<CalendarEvent>? upcoming = null)
+        IReadOnlyList<CalendarEvent>? upcoming = null, IReadOnlyList<Habit>? habits = null)
     {
         var day = request.Date!.Value;
         var (events, calendar) = read is CalendarReadResult.Ok(var all, var state)
@@ -134,7 +144,7 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
         var reserved = events.Where(e => e.Block is not null && e.EndUtc > nowUtc).Select(e => e.Block!.TaskId).ToHashSet();
         var blocks = (upcoming ?? []).Where(e => e.Block is not null && e.EndUtc > nowUtc).ToLookup(e => e.Block!.TaskId, e => e.EndUtc);
         var pending = candidates.Where(c => !reserved.Contains(c.Task.Id) && !HasTimeBeforeDue(c.Task)).ToList();
-        var busy = PlanClock.Busy(day, request.BreakFrom, request.BreakTo, timezone, events);
+        var busy = PlanClock.Busy(day, request.BreakFrom, request.BreakTo, timezone, events, habits ?? []);
 
         var fromUtc = At(day, request.From!.Value, timezone);
         var starts = DayPlanner.Place(
@@ -160,7 +170,12 @@ public sealed class GetDayPlanQueryHandler : IQueryHandler<GetDayPlanQuery, DayP
             TodaySection<PlanUnplacedDto>.Of(unplaced),
             candidates.Count - pending.Count,
             [.. events.OrderBy(e => e.IsAllDay ? 0 : 1).ThenBy(e => e.StartUtc).Select(TodayEventDto.From)],
-            calendar);
+            calendar,
+            [.. (habits ?? []).Where(h => h.TakesTimeOn(day)).OrderBy(h => h.StartTime).Select(h =>
+            {
+                var time = PlanClock.HabitTime(h, day, timezone);
+                return new PlanHabitDto(h.Id.Value, h.Name, h.Icon, h.Color, time.StartUtc, time.EndUtc);
+            })]);
 
         // Un rato que acaba después de vencer no evita que la tarea sea urgente.
         bool HasTimeBeforeDue(TaskSummary task)

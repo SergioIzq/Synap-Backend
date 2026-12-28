@@ -25,6 +25,11 @@ public class HabitsController : AbsController
     public async Task<IActionResult> Archived()
         => await SendAndHandleAsync(new GetHabitsQuery(Archived: true));
 
+    /// <summary>Los días de los hábitos activos entre dos fechas (<c>yyyy-MM-dd</c>), como mucho 62 días.</summary>
+    [HttpGet("occurrences")]
+    public async Task<IActionResult> Occurrences([FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
+        => await SendAndHandleAsync(new GetHabitOccurrencesQuery(from, to));
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] HabitInput request)
         => await SendAndHandleAsync(new CreateHabitCommand(request));

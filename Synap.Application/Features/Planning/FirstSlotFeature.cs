@@ -46,12 +46,14 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
     private readonly IUserContext _userContext;
     private readonly IUserWriteRepository _users;
     private readonly ICalendarReader _calendar;
+    private readonly IHabitWriteRepository _habits;
 
-    public GetFirstSlotQueryHandler(IUserContext userContext, IUserWriteRepository users, ICalendarReader calendar)
+    public GetFirstSlotQueryHandler(IUserContext userContext, IUserWriteRepository users, ICalendarReader calendar, IHabitWriteRepository habits)
     {
         _userContext = userContext;
         _users = users;
         _calendar = calendar;
+        _habits = habits;
     }
 
     public async Task<Result<FirstSlotView>> Handle(GetFirstSlotQuery request, CancellationToken cancellationToken)
@@ -63,7 +65,8 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
         if (user is null) return Result.Failure<FirstSlotView>(Error.NotFound("Usuario no encontrado."));
 
         var timezone = PlanClock.Timezone(request.Timezone, user.Timezone);
-        return Result.Success(await FindAsync(_calendar, userId, request, DateTime.UtcNow, timezone, cancellationToken));
+        var habits = await _habits.ListByUserAsync(userId, archived: false, cancellationToken);
+        return Result.Success(await FindAsync(_calendar, userId, habits, request, DateTime.UtcNow, timezone, cancellationToken));
     }
 
     internal static Error? Check(GetFirstSlotQuery request)
@@ -80,7 +83,8 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
 
     /// <summary>La búsqueda con una consulta ya comprobada: día a día, hasta el primero con sitio.</summary>
     internal static async Task<FirstSlotView> FindAsync(
-        ICalendarReader calendar, Guid userId, GetFirstSlotQuery request, DateTime nowUtc, string? timezone, CancellationToken cancellationToken)
+        ICalendarReader calendar, Guid userId, IReadOnlyList<Habit> habits, GetFirstSlotQuery request, DateTime nowUtc, string? timezone,
+        CancellationToken cancellationToken)
     {
         var sinceUtc = request.After is { } after && after > nowUtc ? after : nowUtc;
         var last = GetTodayQueryHandler.LocalDate(nowUtc, timezone).AddDays(GetFirstSlotQuery.MaxDaysAhead);
@@ -99,7 +103,7 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
             foreach (var day in days.Where(d => request.Weekends || d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)))
             {
                 var dayEvents = truncated ? (await ReadAsync([day])).Events : events;
-                if (Place(request, day, sinceUtc, timezone, dayEvents) is { } slot) return new FirstSlotView(slot, state);
+                if (Place(request, day, sinceUtc, timezone, dayEvents, habits) is { } slot) return new FirstSlotView(slot, state);
             }
         }
 
@@ -117,7 +121,7 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
     }
 
     private static SlotDto? Place(
-        GetFirstSlotQuery request, DateOnly day, DateTime sinceUtc, string? timezone, IReadOnlyList<CalendarEvent> events)
+        GetFirstSlotQuery request, DateOnly day, DateTime sinceUtc, string? timezone, IReadOnlyList<CalendarEvent> events, IReadOnlyList<Habit> habits)
     {
         var fromUtc = PlanClock.At(day, request.From!.Value, timezone);
         var duration = TimeSpan.FromMinutes(request.Minutes!.Value);
@@ -126,7 +130,8 @@ public sealed class GetFirstSlotQueryHandler : IQueryHandler<GetFirstSlotQuery, 
             PlanClock.At(day, request.To!.Value, timezone),
             PlanClock.Busy(
                 day, request.BreakFrom, request.BreakTo, timezone,
-                events.Where(e => request.IgnoreEventId is null || e.Block?.EventId != request.IgnoreEventId)),
+                events.Where(e => request.IgnoreEventId is null || e.Block?.EventId != request.IgnoreEventId),
+                habits),
             [duration])[0];
 
         return start is { } startUtc ? new SlotDto(startUtc, startUtc + duration, day > request.DueDate) : null;

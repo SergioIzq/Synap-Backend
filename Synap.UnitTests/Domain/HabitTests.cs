@@ -105,6 +105,51 @@ public class HabitTests
         Assert.True(reading.Check(Monday, Monday).IsSuccess);
     }
 
+    // ---- Hora y duración (habitos-con-hora 1.1) ----
+
+    private static SergioIzq.Domain.Kernel.Abstractions.Results.Result<Habit> Timed(string? start, int? minutes)
+        => Habit.Create(User, "Gimnasio", null, null, Gym, Monday, start is null ? null : TimeOnly.Parse(start), minutes);
+
+    [Fact]
+    public void The_hour_and_the_duration_go_together()
+    {
+        Assert.Equal(Habit.IncompleteTime, Timed("18:00", null).Error);
+        Assert.Equal(Habit.IncompleteTime, Timed(null, 60).Error);
+        Assert.Null(Timed(null, null).Value.StartTime);
+        Assert.Equal((new TimeOnly(18, 0), 60), (Timed("18:00", 60).Value.StartTime, Timed("18:00", 60).Value.DurationMinutes));
+    }
+
+    [Theory]
+    [InlineData(14, false)]
+    [InlineData(15, true)]
+    [InlineData(720, true)]
+    [InlineData(721, false)]
+    public void It_lasts_from_15_minutes_to_12_hours(int minutes, bool valid)
+    {
+        var result = Timed("08:00", minutes);
+
+        Assert.Equal(valid, result.IsSuccess);
+        if (!valid) Assert.Equal(Habit.BadDuration, result.Error);
+    }
+
+    [Fact]
+    public void It_ends_the_same_day()
+    {
+        Assert.Equal(Habit.PastMidnight, Timed("23:30", 60).Error);
+        Assert.True(Timed("23:00", 60).IsSuccess);
+    }
+
+    [Fact]
+    public void The_hour_does_not_limit_marking_and_a_done_day_takes_no_time()
+    {
+        var habit = Timed("18:00", 60).Value;
+        Assert.True(habit.TakesTimeOn(Monday));
+        Assert.False(habit.TakesTimeOn(Monday.AddDays(1)));
+
+        Assert.True(habit.Check(Monday, Monday).IsSuccess);
+        Assert.False(habit.TakesTimeOn(Monday));
+    }
+
     // ---- HabitStats (specs/habitos «Rachas y porcentaje de cumplimiento») ----
 
     private static IEnumerable<DateOnly> Days(DateOnly today, params int[] daysAgo) => daysAgo.Select(d => today.AddDays(-d));

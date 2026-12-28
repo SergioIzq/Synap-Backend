@@ -3,6 +3,7 @@ using SergioIzq.Application.Kernel.Messaging;
 using SergioIzq.Domain.Kernel.Abstractions.Results;
 using Synap.Application.Features.Briefing;
 using Synap.Application.Features.Calendar;
+using Synap.Application.Features.Habits;
 using Synap.Domain;
 using Synap.Shared.Application;
 
@@ -75,7 +76,14 @@ public sealed record TodayReminderDto(Guid Id, string Text, DateTime DueAt, stri
 public sealed record TodayResurfacedNoteDto(Guid Id, string? Title, string? Snippet, int DormantForDays, Guid AnchorId, string? AnchorTitle);
 
 /// <summary>Un hábito programado hoy (specs/vista-hoy, habitos design.md D4).</summary>
-public sealed record TodayHabitDto(Guid Id, string Name, string? Icon, string? Color, bool DoneToday, int CurrentStreak);
+public sealed record TodayHabitDto(
+    Guid Id, string Name, string? Icon, string? Color, bool DoneToday, int CurrentStreak, string? StartTime, int? DurationMinutes)
+{
+    internal static TodayHabitDto From(Habit habit, DateOnly today) => new(
+        habit.Id.Value, habit.Name, habit.Icon, habit.Color, habit.IsChecked(today),
+        HabitStats.Compute(habit.DaysOfWeek, habit.CreatedOn, habit.Checks.Select(c => c.Day), today).CurrentStreak,
+        HabitTime.Format(habit.StartTime), habit.DurationMinutes);
+}
 
 public sealed record TodayView(
     DateOnly Date,
@@ -155,9 +163,7 @@ public sealed class GetTodayQueryHandler : IQueryHandler<GetTodayQuery, TodayVie
         {
             // Los hábitos no son de ningún ámbito: con filtro se omiten, como los recordatorios.
             var active = await _habitRepository.ListByUserAsync(userId, archived: false, cancellationToken);
-            habits = TodaySection<TodayHabitDto>.Of([.. active.Where(h => h.IsScheduled(today)).Select(h => new TodayHabitDto(
-                h.Id.Value, h.Name, h.Icon, h.Color, h.IsChecked(today),
-                HabitStats.Compute(h.DaysOfWeek, h.CreatedOn, h.Checks.Select(c => c.Day), today).CurrentStreak))]);
+            habits = TodaySection<TodayHabitDto>.Of([.. active.Where(h => h.IsScheduled(today)).Select(h => TodayHabitDto.From(h, today))]);
 
             var due = await _briefingReadRepository.ListRemindersDueAsync(
                 userId, dayStartUtc, dayEndUtc, TodayLimits.ItemsPerSection, cancellationToken);

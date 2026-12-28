@@ -125,6 +125,45 @@ public class DayPlanTests
         Assert.Equal(2, plan.Unplaced.Total);
     }
 
+    // ---- Hábitos con hora (habitos-con-hora 1.5) ----
+
+    private static Habit Gym(TimeOnly? start, DayOfWeek day = DayOfWeek.Monday)
+        => Habit.Create(
+            Synap.Shared.Domain.ValueObjects.Ids.UserId.CreateFromDatabase(Guid.NewGuid()), "Gimnasio", null, "green", [day],
+            Monday14.AddDays(-7), start, start is null ? null : 60).Value;
+
+    private static DayPlanView PlanAtSix(Habit habit, Guid? areaId = null)
+        => GetDayPlanQueryHandler.Build(
+            Query("18:00", "21:00") with { AreaId = areaId }, Now, Madrid, [Task("A")], Copy(), habits: [habit]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // también al planificar un solo ámbito
+    public void A_timed_habit_takes_its_time_and_is_returned(bool withArea)
+    {
+        var plan = PlanAtSix(Gym(new TimeOnly(18, 0)), withArea ? Guid.NewGuid() : null);
+
+        Assert.Equal(Local(19), Assert.Single(plan.Items).StartUtc);
+        var habit = Assert.Single(plan.Habits);
+        Assert.Equal(("Gimnasio", Local(18), Local(19)), (habit.Name, habit.StartUtc, habit.EndUtc));
+    }
+
+    [Fact]
+    public void A_done_unscheduled_archived_or_untimed_habit_takes_no_time()
+    {
+        var done = Gym(new TimeOnly(18, 0));
+        Assert.True(done.Check(Monday14, Monday14).IsSuccess);
+        var archived = Gym(new TimeOnly(18, 0));
+        archived.Archive(Now);
+
+        foreach (var habit in new[] { done, archived, Gym(new TimeOnly(18, 0), DayOfWeek.Tuesday), Gym(null) })
+        {
+            var plan = PlanAtSix(habit);
+            Assert.Equal(Local(18), Assert.Single(plan.Items).StartUtc);
+            Assert.Empty(plan.Habits);
+        }
+    }
+
     [Fact]
     public void Without_a_calendar_it_still_plans_and_says_so()
     {

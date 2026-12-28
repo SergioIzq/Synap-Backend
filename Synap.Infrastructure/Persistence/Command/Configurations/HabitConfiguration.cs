@@ -28,6 +28,8 @@ public sealed class HabitConfiguration : IEntityTypeConfiguration<Habit>
         builder.Property(h => h.Icon).HasColumnName("icon").HasMaxLength(40);
         builder.Property(h => h.Color).HasColumnName("color").HasMaxLength(20);
         builder.Property(h => h.DaysOfWeek).HasColumnName("days_of_week").IsRequired();
+        builder.Property(h => h.StartTime).HasColumnName("start_time");
+        builder.Property(h => h.DurationMinutes).HasColumnName("duration_minutes");
         builder.Property(h => h.CreatedOn).HasColumnName("created_on").IsRequired();
         builder.Property(h => h.ArchivedAt).HasColumnName("archived_at");
 

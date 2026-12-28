@@ -12,10 +12,22 @@ internal static class PlanClock
 
     public static DateTime At(DateOnly day, TimeOnly time, string? timezone) => UserClock.ToUtc(day.ToDateTime(time), timezone);
 
-    /// <summary>Los eventos con hora y la pausa de ese día. Los de todo el día no ocupan tiempo.</summary>
-    public static List<BusyTime> Busy(DateOnly day, TimeOnly? breakFrom, TimeOnly? breakTo, string? timezone, IEnumerable<CalendarEvent> events)
+    /// <summary>El rato que ocupa un hábito con hora ese día, siempre a su hora de reloj.</summary>
+    public static BusyTime HabitTime(Habit habit, DateOnly day, string? timezone)
+    {
+        var start = day.ToDateTime(habit.StartTime!.Value);
+        return new BusyTime(UserClock.ToUtc(start, timezone), UserClock.ToUtc(start.AddMinutes(habit.DurationMinutes!.Value), timezone));
+    }
+
+    /// <summary>
+    /// Los eventos con hora, los hábitos con hora sin cumplir y la pausa de ese día. Los eventos de
+    /// todo el día no ocupan tiempo.
+    /// </summary>
+    public static List<BusyTime> Busy(
+        DateOnly day, TimeOnly? breakFrom, TimeOnly? breakTo, string? timezone, IEnumerable<CalendarEvent> events, IEnumerable<Habit> habits)
     {
         var busy = events.Where(e => !e.IsAllDay).Select(e => new BusyTime(e.StartUtc, e.EndUtc)).ToList();
+        busy.AddRange(habits.Where(h => h.TakesTimeOn(day)).Select(h => HabitTime(h, day, timezone)));
         if (breakFrom is { } start && breakTo is { } end) busy.Add(new BusyTime(At(day, start, timezone), At(day, end, timezone)));
         return busy;
     }

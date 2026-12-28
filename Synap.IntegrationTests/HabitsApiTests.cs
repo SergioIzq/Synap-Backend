@@ -59,7 +59,9 @@ public class HabitsApiTests
         Assert.True(habit.GetProperty("scheduledToday").GetBoolean());
         Assert.False(habit.GetProperty("doneToday").GetBoolean());
         Assert.Equal(0, habit.GetProperty("currentStreak").GetInt32());
-        Assert.Equal(JsonValueKind.Null, habit.GetProperty("completionRate").ValueKind);
+        // La API omite los campos nulos.
+        Assert.False(habit.TryGetProperty("completionRate", out _));
+        Assert.False(habit.TryGetProperty("startTime", out _));
     }
 
     [Fact]
@@ -149,6 +151,55 @@ public class HabitsApiTests
         Assert.Equal("weekdays", edited.GetProperty("frequency").GetString());
         Assert.Equal("Leer 20 min", edited.GetProperty("name").GetString());
         Assert.True(edited.GetProperty("doneToday").GetBoolean());
+    }
+
+    // ---- Hora y duración (habitos-con-hora 1.6) ----
+
+    private static async Task<Guid> CreateGymAsync(HttpClient client)
+        => (await ValueAsync(await client.PostAsJsonAsync("/api/habits", new { name = "Gimnasio", startTime = "18:00", durationMinutes = 60 })))
+            .GetProperty("id").GetGuid();
+
+    [Fact]
+    public async Task The_hour_is_saved_shown_in_today_and_removed()
+    {
+        var client = await SignedInAsync();
+        var id = await CreateGymAsync(client);
+
+        var habit = Assert.Single((await ListAsync(client)).GetProperty("items").EnumerateArray());
+        Assert.Equal("18:00", habit.GetProperty("startTime").GetString());
+        Assert.Equal(60, habit.GetProperty("durationMinutes").GetInt32());
+
+        var today = await ValueAsync(await client.GetAsync("/api/today"));
+        var todayHabit = Assert.Single(today.GetProperty("habits").GetProperty("items").EnumerateArray());
+        Assert.Equal("18:00", todayHabit.GetProperty("startTime").GetString());
+        Assert.Equal(60, todayHabit.GetProperty("durationMinutes").GetInt32());
+
+        (await client.PutAsJsonAsync($"/api/habits/{id}", new { name = "Gimnasio" })).EnsureSuccessStatusCode();
+        habit = Assert.Single((await ListAsync(client)).GetProperty("items").EnumerateArray());
+        Assert.False(habit.TryGetProperty("startTime", out _));
+
+        var halfway = await client.PostAsJsonAsync("/api/habits", new { name = "Yoga", startTime = "18:00" });
+        Assert.Equal(HttpStatusCode.BadRequest, halfway.StatusCode);
+        Assert.Contains("la hora y la duración", await halfway.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Occurrences_are_the_users_own_and_limited_to_62_days()
+    {
+        var client = await SignedInAsync();
+        var id = await CreateGymAsync(client);
+        var today = await TodayAsync(client);
+        (await CheckAsync(client, id, today)).EnsureSuccessStatusCode();
+        string Url(int days) => $"/api/habits/occurrences?from={today:yyyy-MM-dd}&to={today.AddDays(days):yyyy-MM-dd}";
+
+        var days = (await ValueAsync(await client.GetAsync(Url(1)))).EnumerateArray().ToList();
+        Assert.Equal(2, days.Count);
+        Assert.Equal(id, days[0].GetProperty("habitId").GetGuid());
+        Assert.Equal($"{today:yyyy-MM-dd}", days[0].GetProperty("day").GetString());
+        Assert.Equal([(true, true), (false, false)], days.Select(d => (d.GetProperty("done").GetBoolean(), d.GetProperty("canMark").GetBoolean())));
+
+        Assert.Empty((await ValueAsync(await (await SignedInAsync()).GetAsync(Url(1)))).EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(Url(90))).StatusCode);
     }
 
     // ---- «Hoy» (1.8, specs/vista-hoy) ----
